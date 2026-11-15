@@ -15,19 +15,36 @@ concurrency:
 
 jobs:
   pwsh-tests:
-    name: PowerShell tests
-    runs-on: ubuntu-latest
+    name: PowerShell tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
 
+    strategy:
+      # Both legs always run: a Linux-only or Windows-only failure is exactly
+      # the kind of defect this matrix exists to surface.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
+      # Pester is pinned to the 5.x line.  A bare -MinimumVersion resolves to the
+      # newest release on the gallery, which silently put CI on Pester 6 while
+      # every dev box, PesterConfig.psd1 and the #Requires in each test file are
+      # on 5.7+ -- a green local run then proves nothing about CI.  Moving to
+      # Pester 6 is a deliberate decision, not something CI should drift into.
+      #
+      # -SkipPublisherCheck is required on Windows: the image ships the
+      # Microsoft-signed Pester 3.4.0, and installing a differently-signed
+      # Pester over it is refused without it.  It is a no-op on Linux.
       - name: Install Pester and PSScriptAnalyzer
+        shell: pwsh
         run: |
-          pwsh -Command "Install-Module Pester -MinimumVersion 5.7.0 -Force -Scope CurrentUser"
-          pwsh -Command "Install-Module PSScriptAnalyzer -Force -Scope CurrentUser"
+          Install-Module Pester -MinimumVersion 5.7.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
 
       - name: Run PowerShell test suite
         shell: pwsh
@@ -38,11 +55,13 @@ jobs:
           $PSStyle.OutputRendering = 'PlainText'
           ./tests/run-tests.ps1
 
+      # The artifact name must carry the OS: upload-artifact@v4+ rejects two jobs
+      # uploading the same artifact name.
       - name: Upload Pester results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: pester-results
+          name: pester-results-${{ matrix.os }}
           path: tests/pwsh/results/pester-results.xml
           if-no-files-found: warn
           retention-days: 7

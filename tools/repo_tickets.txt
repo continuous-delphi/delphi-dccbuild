@@ -596,3 +596,138 @@ until this lands.
 - [ ] `pwsh ./tests/run-tests.ps1` passes, PSScriptAnalyzer gate included
 - [ ] CHANGELOG.md updated
 
+---
+Title: CI has been red since #15: 21 test failures from Windows-path fixtures on ubuntu-latest
+Issue: #22
+Status: closed
+Labels: bug
+Body:
+## Problem
+
+CI on `main` has failed on the last four pushes and nobody noticed. Run
+[43674207829](https://github.com/continuous-delphi/delphi-dccbuild/actions/runs/43674207829)
+(commit `b0a5079`, ubuntu-latest) reports:
+
+    Tests Passed: 147, Failed: 21, Skipped: 25
+
+The same suite is GREEN on Windows -- `pwsh ./tests/run-tests.ps1` locally gives
+`Tests Passed: 193, Failed: 0, Skipped: 0`. So `source/delphi-dccbuild.ps1` is not
+defective: all 21 failures are test FIXTURES that assume Windows path semantics
+while CI runs on Linux.
+
+`gh run list` dates the breakage precisely. Last green run: `29866820212`
+("Add -SkipRsvars mode", 2026-07-21). First red run: `29881418654`
+("tee compiler output", 2026-07-22). The four commits pushed in between include
+`bf71c5c` -- the #15 working-directory work that introduced `Resolve-DccPath` /
+`Resolve-WorkingDirectory`. `git log -S Resolve-DccPath` confirms that is where
+path resolution entered the script. #19 and #20 then widened the blast radius by
+routing the five output dirs and the two linker path params through the same
+helpers.
+
+A red build that stays red is worse than no build: every subsequent ticket (#17,
+#18, #19, #20, #21) merged with the gate already failing, so none of them were
+actually verified by CI.
+
+## Root cause 1 -- `C:\...` is not a rooted path on Linux (17 failures)
+
+`Invoke-DccProject` funnels its path params through `Resolve-DccPath` ->
+`[System.IO.Path]::GetFullPath` (source lines 603-612). On Linux a drive-letter
+string is RELATIVE, so the runner's CWD is prepended:
+
+    Expected '--libpath:C:\sysroot\lib' to be found in collection
+      @(..., '--libpath:/home/runner/work/delphi-dccbuild/delphi-dccbuild/C:\sysroot\lib')
+
+Failing: `-E`, `-N0`, `-U` (single + multi), `-I` (single + multi), `-R` (single
++ multi), `-LE`, `-LN`, `-NB`, `--linker`, `--libpath` (single + multi), plus
+three unit tests of the helpers themselves -- `Resolve-WorkingDirectory`
+"returns an explicit absolute WorkingDirectory unchanged", `Resolve-DccPath`
+"returns an absolute path unchanged", and `Resolve-DccPaths` "resolves each entry
+of a multi-entry array".
+
+Those last three already TRY to be portable via
+`[System.IO.Path]::Combine('C:\', 'Abs', 'Path')`, but on Linux that yields the
+non-rooted string `C:\/Abs/Path` -- which is why the diff reads
+`Expected: 'C:\/Abs/Path'`. Combine does not make a drive letter meaningful.
+
+## Root cause 2 -- `\` is a literal filename character on Linux (4 failures)
+
+Fixtures pass relative paths written with backslashes (`'out\bin'`,
+`'tools\dcc-ld.lld.exe'`, `'sysroot\lib'`) but assert against
+`[System.IO.Path]::Combine(...)`, which joins with `/` on Linux:
+
+    Expected: '/tmp/dccbuild-path-anchor/out/bin'
+    But was:  '/tmp/dccbuild-path-anchor/out\bin'
+
+Failing: `Resolve-DccPath` "resolves a relative path to absolute against the
+process CWD", and the three caller-CWD anchoring tests for `-E`, `--linker` and
+`--libpath`.
+
+## Fix -- in the tests, not the script
+
+Do NOT teach `Resolve-DccPath` about drive letters on Linux. This tool is
+Windows-only by nature (`dcc32.exe`, `rsvars.bat`, the `cmd.exe` rsvars shim), and
+special-casing a foreign platform in production code to satisfy a test harness is
+exactly the kind of workaround that hides the next real defect. The script's
+behavior on its target platform is correct and must not change.
+
+Add two fixture helpers to `tests/pwsh/TestHelpers.ps1` and use them for every
+path fixture AND its matching expectation, so both sides are built the same way:
+
+- `Get-DccTestAbsPath 'Build' 'bin'` -- a genuinely ROOTED path on the host:
+  `C:\Build\bin` on Windows, `/Build/bin` on Linux. `GetFullPath` is then a no-op
+  on both, so the "returns an absolute path unchanged" assertions hold.
+- `Get-DccTestRelPath 'out' 'bin'` -- `out\bin` / `out/bin` via
+  `[System.IO.Path]::Combine`, so separator expectations match the host.
+
+This keeps the suite honestly cross-platform, which is the stated design (DCC is
+never actually invoked -- `Get-RsvarsEnvLines` and `Invoke-DccExe` are the mock
+seams), rather than papering over Linux by moving CI to Windows only.
+
+## Also in scope -- Pester major-version drift
+
+`.github/workflows/ci.yml` installs `Pester -MinimumVersion 5.7.0`, which on the
+runner resolved to **Pester v6.2.0**, while the dev box and every doc in this repo
+(`PesterConfig.psd1`, `run-tests.ps1`, the `#Requires` in the test files,
+CLAUDE.md) say 5.7+. CI and local have been running different MAJOR versions of
+the test framework. That did not cause the 21 failures -- all 193 tests ran under
+both -- but it is a standing source of phantom failures, and it means a green
+local run does not prove a green CI run.
+
+Pin to the 5.x line in BOTH places (the workflow install and
+`tests/run-tests.ps1`'s `Import-Module`, so a dev box that has Pester 6 installed
+still runs the supported version). Moving to Pester 6 is a separate decision, not
+something CI should drift into silently.
+
+## Also in scope -- windows-latest matrix leg
+
+25 tests NEVER run in CI: `WindowsPS51Compat.Tests.ps1` and the `cmd.exe`-based
+`Invoke-DccExe` working-directory / tee contexts are `-Skip:(-not $IsWindows)`.
+Those cover the two most delicate behaviors in the script -- the `$PWD` +
+`[System.Environment]::CurrentDirectory` dance that #15's implementation notes
+call out as invisible to a mocked suite, and the output tee that #18 was filed to
+fix. They are verified only by whatever a developer happens to run locally.
+
+Add a `windows-latest` leg to the job matrix with `fail-fast: false`. Note that
+`actions/upload-artifact@v4` REJECTS two jobs uploading the same artifact name, so
+the artifact name must include the matrix OS.
+
+While in the file: `actions/checkout@v4` and `actions/upload-artifact@v4` are
+being force-run on Node 24 with a deprecation warning -- bump both to `v5`.
+
+## Acceptance criteria
+
+- [ ] `pwsh ./tests/run-tests.ps1` passes on Linux with 0 failures and 0 Linux-only skips
+- [ ] `pwsh ./tests/run-tests.ps1` still passes on Windows with 0 failures
+- [ ] Path fixtures and their expectations both come from the shared helpers --
+      no remaining hardcoded `C:\` or `\`-separated literal in a path assertion
+- [ ] `source/delphi-dccbuild.ps1` path-resolution behavior is UNCHANGED (no
+      platform special-casing added to the script to make tests pass)
+- [ ] CI installs and imports Pester 5.x, pinned in both the workflow and
+      `tests/run-tests.ps1`; the run log shows a 5.x banner, not 6.x
+- [ ] CI runs a `windows-latest` leg alongside `ubuntu-latest`, `fail-fast: false`
+- [ ] The 25 Windows-only tests actually execute (not skipped) on the Windows leg
+- [ ] Pester result artifacts upload from both legs without an artifact-name collision
+- [ ] `actions/checkout` and `actions/upload-artifact` are at v5
+- [ ] PSScriptAnalyzer gate still passes
+- [ ] CHANGELOG.md updated
+

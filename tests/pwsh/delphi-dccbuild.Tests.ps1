@@ -590,17 +590,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:exeOutputDir = Get-DccTestAbsPath 'Build' 'bin'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -ExeOutputDir 'C:\Build\bin'
+        -ExeOutputDir $script:exeOutputDir
     }
 
     It 'includes the -E flag with the ExeOutputDir value' {
-      ($script:capturedArgs -contains '-EC:\Build\bin') | Should -Be $true
+      ($script:capturedArgs -contains "-E$($script:exeOutputDir)") | Should -Be $true
     }
 
   }
@@ -637,17 +639,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:dcuOutputDir = Get-DccTestAbsPath 'Build' 'dcu'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -DcuOutputDir 'C:\Build\dcu'
+        -DcuOutputDir $script:dcuOutputDir
     }
 
     It 'includes the -N0 flag with the DcuOutputDir value' {
-      ($script:capturedArgs -contains '-N0C:\Build\dcu') | Should -Be $true
+      ($script:capturedArgs -contains "-N0$($script:dcuOutputDir)") | Should -Be $true
     }
 
   }
@@ -661,17 +665,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:unitPath = Get-DccTestAbsPath 'Libs' 'MyLib'
+
       Invoke-DccProject `
         -CompilerPath    'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile     'C:\Projects\MyApp.dpr' `
         -Config          'Debug' `
         -Target          'Build' `
         -Verbosity       'normal' `
-        -UnitSearchPath  @('C:\Libs\MyLib')
+        -UnitSearchPath  @($script:unitPath)
     }
 
     It 'includes the -U flag with the single path' {
-      ($script:capturedArgs -contains '-UC:\Libs\MyLib') | Should -Be $true
+      ($script:capturedArgs -contains "-U$($script:unitPath)") | Should -Be $true
     }
 
   }
@@ -685,17 +691,20 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:unitPathA = Get-DccTestAbsPath 'Libs' 'A'
+      $script:unitPathB = Get-DccTestAbsPath 'Libs' 'B'
+
       Invoke-DccProject `
         -CompilerPath    'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile     'C:\Projects\MyApp.dpr' `
         -Config          'Debug' `
         -Target          'Build' `
         -Verbosity       'normal' `
-        -UnitSearchPath  @('C:\Libs\A', 'C:\Libs\B')
+        -UnitSearchPath  @($script:unitPathA, $script:unitPathB)
     }
 
     It 'passes semicolon-separated -U argument' {
-      ($script:capturedArgs -contains '-UC:\Libs\A;C:\Libs\B') | Should -Be $true
+      ($script:capturedArgs -contains "-U$($script:unitPathA);$($script:unitPathB)") | Should -Be $true
     }
 
   }
@@ -709,17 +718,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:includePath = Get-DccTestAbsPath 'Inc' 'Headers'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -IncludePath  @('C:\Inc\Headers')
+        -IncludePath  @($script:includePath)
     }
 
     It 'includes the -I flag with the single path' {
-      ($script:capturedArgs -contains '-IC:\Inc\Headers') | Should -Be $true
+      ($script:capturedArgs -contains "-I$($script:includePath)") | Should -Be $true
     }
 
   }
@@ -733,17 +744,20 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:includePathA = Get-DccTestAbsPath 'Inc' 'A'
+      $script:includePathB = Get-DccTestAbsPath 'Inc' 'B'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -IncludePath  @('C:\Inc\A', 'C:\Inc\B')
+        -IncludePath  @($script:includePathA, $script:includePathB)
     }
 
     It 'passes semicolon-separated -I argument' {
-      ($script:capturedArgs -contains '-IC:\Inc\A;C:\Inc\B') | Should -Be $true
+      ($script:capturedArgs -contains "-I$($script:includePathA);$($script:includePathB)") | Should -Be $true
     }
 
   }
@@ -950,17 +964,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:resPath = Get-DccTestAbsPath 'Res' 'Icons'
+
       Invoke-DccProject `
         -CompilerPath  'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile   'C:\Projects\MyApp.dpr' `
         -Config        'Debug' `
         -Target        'Build' `
         -Verbosity     'normal' `
-        -ResourcePath  @('C:\Res\Icons')
+        -ResourcePath  @($script:resPath)
     }
 
     It 'includes the -R flag with the single path' {
-      ($script:capturedArgs -contains '-RC:\Res\Icons') | Should -Be $true
+      ($script:capturedArgs -contains "-R$($script:resPath)") | Should -Be $true
     }
 
   }
@@ -974,17 +990,20 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:resPathA = Get-DccTestAbsPath 'Res' 'A'
+      $script:resPathB = Get-DccTestAbsPath 'Res' 'B'
+
       Invoke-DccProject `
         -CompilerPath  'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile   'C:\Projects\MyApp.dpr' `
         -Config        'Debug' `
         -Target        'Build' `
         -Verbosity     'normal' `
-        -ResourcePath  @('C:\Res\A', 'C:\Res\B')
+        -ResourcePath  @($script:resPathA, $script:resPathB)
     }
 
     It 'passes semicolon-separated -R argument' {
-      ($script:capturedArgs -contains '-RC:\Res\A;C:\Res\B') | Should -Be $true
+      ($script:capturedArgs -contains "-R$($script:resPathA);$($script:resPathB)") | Should -Be $true
     }
 
   }
@@ -1021,17 +1040,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:bplOutputDir = Get-DccTestAbsPath 'Build' 'bpl'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyPkg.dpk' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -BplOutputDir 'C:\Build\bpl'
+        -BplOutputDir $script:bplOutputDir
     }
 
     It 'includes the -LE flag with the BplOutputDir value' {
-      ($script:capturedArgs -contains '-LEC:\Build\bpl') | Should -Be $true
+      ($script:capturedArgs -contains "-LE$($script:bplOutputDir)") | Should -Be $true
     }
 
   }
@@ -1045,17 +1066,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:dcpOutputDir = Get-DccTestAbsPath 'Build' 'dcp'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyPkg.dpk' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -DcpOutputDir 'C:\Build\dcp'
+        -DcpOutputDir $script:dcpOutputDir
     }
 
     It 'includes the -LN flag with the DcpOutputDir value' {
-      ($script:capturedArgs -contains '-LNC:\Build\dcp') | Should -Be $true
+      ($script:capturedArgs -contains "-LN$($script:dcpOutputDir)") | Should -Be $true
     }
 
   }
@@ -1069,17 +1092,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:bpiOutputDir = Get-DccTestAbsPath 'Build' 'bpi'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\23.0\bin\dcc32.exe' `
         -ProjectFile  'C:\Projects\MyPkg.dpk' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -BpiOutputDir 'C:\Build\bpi'
+        -BpiOutputDir $script:bpiOutputDir
     }
 
     It 'includes the -NB flag with the BpiOutputDir value' {
-      ($script:capturedArgs -contains '-NBC:\Build\bpi') | Should -Be $true
+      ($script:capturedArgs -contains "-NB$($script:bpiOutputDir)") | Should -Be $true
     }
 
   }
@@ -1195,17 +1220,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:linkerPath = Get-DccTestAbsPath 'Delphi' 'RADStudio37' 'bin64' 'dcc-ld.lld.exe'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\37.0\bin64\dcclinux64.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -Linker       'C:\Delphi\RADStudio37\bin64\dcc-ld.lld.exe'
+        -Linker       $script:linkerPath
     }
 
     It 'includes the --linker switch with the linker path' {
-      $script:capturedArgs | Should -Contain '--linker:C:\Delphi\RADStudio37\bin64\dcc-ld.lld.exe'
+      $script:capturedArgs | Should -Contain "--linker:$($script:linkerPath)"
     }
 
   }
@@ -1242,17 +1269,19 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:libPath = Get-DccTestAbsPath 'sysroot' 'lib'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\37.0\bin64\dcclinux64.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -LibraryPath  @('C:\sysroot\lib')
+        -LibraryPath  @($script:libPath)
     }
 
     It 'includes the --libpath switch with the single path' {
-      $script:capturedArgs | Should -Contain '--libpath:C:\sysroot\lib'
+      $script:capturedArgs | Should -Contain "--libpath:$($script:libPath)"
     }
 
   }
@@ -1266,17 +1295,20 @@ Describe 'Invoke-DccProject' {
         return [pscustomobject]@{ ExitCode = 0; Output = '' }
       }
 
+      $script:libPathA = Get-DccTestAbsPath 'aaa'
+      $script:libPathB = Get-DccTestAbsPath 'bbb'
+
       Invoke-DccProject `
         -CompilerPath 'C:\RAD\Studio\37.0\bin64\dcclinux64.exe' `
         -ProjectFile  'C:\Projects\MyApp.dpr' `
         -Config       'Debug' `
         -Target       'Build' `
         -Verbosity    'normal' `
-        -LibraryPath  @('C:\aaa', 'C:\bbb')
+        -LibraryPath  @($script:libPathA, $script:libPathB)
     }
 
     It 'passes a single semicolon-separated --libpath argument' {
-      $script:capturedArgs | Should -Contain '--libpath:C:\aaa;C:\bbb'
+      $script:capturedArgs | Should -Contain "--libpath:$($script:libPathA);$($script:libPathB)"
     }
 
     It 'does not emit one --libpath switch per entry' {
@@ -1875,20 +1907,20 @@ Describe 'Resolve-WorkingDirectory' {
   }
 
   It 'defaults to the folder of the resolved project file when WorkingDirectory is empty' {
-    $proj = [System.IO.Path]::Combine('C:\', 'Projects', 'Sub', 'MyApp.dpr')
+    $proj = Get-DccTestAbsPath 'Projects' 'Sub' 'MyApp.dpr'
     $result = Resolve-WorkingDirectory -WorkingDirectory '' -ProjectFile $proj
-    $result | Should -Be ([System.IO.Path]::Combine('C:\', 'Projects', 'Sub'))
+    $result | Should -Be (Get-DccTestAbsPath 'Projects' 'Sub')
   }
 
   It 'defaults to the project folder when WorkingDirectory is whitespace' {
-    $proj = [System.IO.Path]::Combine('C:\', 'Projects', 'Sub', 'MyApp.dpr')
+    $proj = Get-DccTestAbsPath 'Projects' 'Sub' 'MyApp.dpr'
     $result = Resolve-WorkingDirectory -WorkingDirectory '   ' -ProjectFile $proj
-    $result | Should -Be ([System.IO.Path]::Combine('C:\', 'Projects', 'Sub'))
+    $result | Should -Be (Get-DccTestAbsPath 'Projects' 'Sub')
   }
 
   It 'returns an explicit absolute WorkingDirectory unchanged' {
-    $dir = [System.IO.Path]::Combine('C:\', 'Other', 'Work')
-    $proj = [System.IO.Path]::Combine('C:\', 'Projects', 'Sub', 'MyApp.dpr')
+    $dir = Get-DccTestAbsPath 'Other' 'Work'
+    $proj = Get-DccTestAbsPath 'Projects' 'Sub' 'MyApp.dpr'
     $result = Resolve-WorkingDirectory -WorkingDirectory $dir -ProjectFile $proj
     $result | Should -Be $dir
   }
@@ -1899,7 +1931,7 @@ Describe 'Resolve-WorkingDirectory' {
     $originalEnvCwd = [System.Environment]::CurrentDirectory
     try {
       [System.Environment]::CurrentDirectory = $anchor
-      $result = Resolve-WorkingDirectory -WorkingDirectory 'relsub' -ProjectFile 'C:\Projects\MyApp.dpr'
+      $result = Resolve-WorkingDirectory -WorkingDirectory 'relsub' -ProjectFile (Get-DccTestAbsPath 'Projects' 'MyApp.dpr')
       $result | Should -Be ([System.IO.Path]::Combine([System.IO.Path]::GetFullPath($anchor), 'relsub'))
     }
     finally {
@@ -1926,7 +1958,7 @@ Describe 'Resolve-DccPath / Resolve-DccPaths' {
   }
 
   It 'returns an absolute path unchanged' {
-    $abs = [System.IO.Path]::Combine('C:\', 'Abs', 'Path')
+    $abs = Get-DccTestAbsPath 'Abs' 'Path'
     Resolve-DccPath -Path $abs | Should -Be $abs
   }
 
@@ -1936,7 +1968,7 @@ Describe 'Resolve-DccPath / Resolve-DccPaths' {
     $originalEnvCwd = [System.Environment]::CurrentDirectory
     try {
       [System.Environment]::CurrentDirectory = $anchor
-      Resolve-DccPath -Path 'out\bin' |
+      Resolve-DccPath -Path (Get-DccTestRelPath 'out' 'bin') |
         Should -Be ([System.IO.Path]::Combine([System.IO.Path]::GetFullPath($anchor), 'out', 'bin'))
     }
     finally {
@@ -1951,8 +1983,8 @@ Describe 'Resolve-DccPath / Resolve-DccPaths' {
   }
 
   It 'resolves each entry of a multi-entry array' {
-    $a = [System.IO.Path]::Combine('C:\', 'Libs', 'A')
-    $b = [System.IO.Path]::Combine('C:\', 'Libs', 'B')
+    $a = Get-DccTestAbsPath 'Libs' 'A'
+    $b = Get-DccTestAbsPath 'Libs' 'B'
     $result = @(Resolve-DccPaths -Paths @($a, $b))
     $result.Count | Should -Be 2
     $result[0] | Should -Be $a
@@ -2067,14 +2099,16 @@ Describe 'Invoke-DccProject -- working directory and relative-path anchoring' {
       $script:originalEnvCwd = [System.Environment]::CurrentDirectory
       [System.Environment]::CurrentDirectory = $script:anchor
 
+      $script:projDir = Get-DccTestAbsPath 'Projects' 'Deep'
+
       Invoke-DccProject `
         -CompilerPath     'C:\RAD\Studio\23.0\bin\dcc32.exe' `
-        -ProjectFile      'C:\Projects\Deep\MyApp.dpr' `
+        -ProjectFile      (Get-DccTestAbsPath 'Projects' 'Deep' 'MyApp.dpr') `
         -Config           'Debug' `
         -Target           'Build' `
         -Verbosity        'normal' `
-        -ExeOutputDir     'out\bin' `
-        -WorkingDirectory 'C:\Projects\Deep'
+        -ExeOutputDir     (Get-DccTestRelPath 'out' 'bin') `
+        -WorkingDirectory $script:projDir
     }
 
     AfterAll {
@@ -2088,7 +2122,8 @@ Describe 'Invoke-DccProject -- working directory and relative-path anchoring' {
     }
 
     It 'does not anchor the output under the project folder' {
-      ($script:capturedArgs | Where-Object { $_ -like '*Projects\Deep\out*' }) | Should -BeNullOrEmpty
+      $underProject = [System.IO.Path]::Combine($script:projDir, 'out')
+      ($script:capturedArgs | Where-Object { $_ -like "*$underProject*" }) | Should -BeNullOrEmpty
     }
 
   }
@@ -2107,17 +2142,19 @@ Describe 'Invoke-DccProject -- working directory and relative-path anchoring' {
       $script:lnkOriginalEnvCwd = [System.Environment]::CurrentDirectory
       [System.Environment]::CurrentDirectory = $script:lnkAnchor
 
+      $script:lnkProjDir = Get-DccTestAbsPath 'Projects' 'Deep'
+
       Invoke-DccProject `
         -CompilerPath     'C:\RAD\Studio\37.0\bin64\dcclinux64.exe' `
-        -ProjectFile      'C:\Projects\Deep\MyApp.dpr' `
+        -ProjectFile      (Get-DccTestAbsPath 'Projects' 'Deep' 'MyApp.dpr') `
         -Config           'Debug' `
         -Target           'Build' `
         -Verbosity        'normal' `
-        -Linker           'tools\dcc-ld.lld.exe' `
-        -LibraryPath      @('sysroot\lib') `
+        -Linker           (Get-DccTestRelPath 'tools' 'dcc-ld.lld.exe') `
+        -LibraryPath      @(Get-DccTestRelPath 'sysroot' 'lib') `
         -LinkerOption     @('--as-needed') `
         -TargetTriple     'x86_64-unknown-linux-gnu' `
-        -WorkingDirectory 'C:\Projects\Deep'
+        -WorkingDirectory $script:lnkProjDir
     }
 
     AfterAll {
@@ -2136,7 +2173,9 @@ Describe 'Invoke-DccProject -- working directory and relative-path anchoring' {
     }
 
     It 'does not anchor the linker or library path under the project folder' {
-      ($script:capturedArgs | Where-Object { $_ -like '*Projects\Deep\tools*' -or $_ -like '*Projects\Deep\sysroot*' }) | Should -BeNullOrEmpty
+      $toolsUnderProject   = [System.IO.Path]::Combine($script:lnkProjDir, 'tools')
+      $sysrootUnderProject = [System.IO.Path]::Combine($script:lnkProjDir, 'sysroot')
+      ($script:capturedArgs | Where-Object { $_ -like "*$toolsUnderProject*" -or $_ -like "*$sysrootUnderProject*" }) | Should -BeNullOrEmpty
     }
 
     It 'leaves --linker-option untouched (not treated as a path)' {

@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.16] - 2026-11-15
+
+- Fix the test suite on Linux, where CI had been red since 0.4.7 (first visible
+  on the push that landed 0.4.8 through 0.4.11) without anyone noticing.
+  21 tests asserted against Windows path literals, which the path resolution
+  added in [#15](https://github.com/continuous-delphi/delphi-dccbuild/issues/15)
+  then rewrote on a Linux runner: a drive-letter string such as `C:\Build\bin`
+  is *relative* there, so `[IO.Path]::GetFullPath` prepended the runner's
+  working directory, and a backslash is a legal filename character, so
+  `out\bin` never matched a `/`-joined expectation.  Path fixtures now come
+  from two `TestHelpers.ps1` helpers -- `Get-DccTestAbsPath` (host-rooted) and
+  `Get-DccTestRelPath` (host separator) -- used for both the fixture and the
+  expectation it is compared against.  `source/delphi-dccbuild.ps1` is
+  unchanged: its behavior on Windows, the only platform DCC runs on, was never
+  wrong
+- CI now runs the suite on `windows-latest` as well as `ubuntu-latest`
+  (`fail-fast: false`).  25 tests are Windows-only -- the Windows PowerShell 5.1
+  compatibility file and the `cmd.exe`-based `Invoke-DccExe` working-directory
+  and output-tee contexts -- and had never executed in CI, despite covering the
+  `$PWD` + `[Environment]::CurrentDirectory` handling that a mocked suite cannot
+  see
+- Pin Pester to the 5.x line in both the workflow and `tests/run-tests.ps1`.  A
+  bare `-MinimumVersion 5.7.0` had resolved to Pester 6.2.0 on the runner while
+  every dev box ran 5.7, so a green local run proved nothing about CI
+- Bump `actions/checkout` and `actions/upload-artifact` to v5 (v4 was being
+  force-run on Node 24 with a deprecation warning)
+  [#22](https://github.com/continuous-delphi/delphi-dccbuild/issues/22)
+
 ## [0.4.15] - 2026-11-14
 
 - Add a `hints` count to the result object, taken from `H####` diagnostic codes

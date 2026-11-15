@@ -4,3 +4,6 @@ tests/pwsh/results/*.xml
 # Session commit action scripts (persist on disk after being run)
 tools/commit*.bat
 *.md
+
+# CI run logs dropped in the repo root for diagnosis
+GitHubAction-CI-*.txt
