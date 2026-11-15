@@ -102,7 +102,7 @@ NOTES
   DCC output is always captured and returned in the result object's .output
   property.  -ShowOutput additionally streams each line to the host in real
   time (a tee, matching delphi-msbuild.ps1); it does not suppress capture, so
-  .output and the warning/error tally are populated either way.
+  .output and the hint/warning/error tally are populated either way.
 
   -OutputFile writes the full result object as compressed JSON to the given
   path.  -Format json emits the result object as a single compressed JSON line
@@ -111,15 +111,30 @@ NOTES
   either engine's result uniformly.  Omitting both preserves the current
   default (object to the pipeline).
 
-  The result object carries integer .warnings and .errors counts (matching
-  delphi-msbuild.ps1).  dcc32 emits no MSBuild-style summary block, so these are
-  counted from the compiler's diagnostic codes: .warnings from W#### lines and
-  .errors from E#### plus F#### (fatal) lines; hints (H####) count as neither.
-  Codes are counted rather than the localized severity words so the tally holds
-  under non-English toolchains.  Because output is always captured (even under
-  -ShowOutput, which tees rather than suppresses), the counts are populated on
-  every code path.  -Verbosity quiet (-Q) suppresses hints and warnings (so
-  .warnings drops toward 0) but not errors, which are still counted.
+  The result object carries integer .hints, .warnings and .errors counts
+  (.warnings/.errors matching delphi-msbuild.ps1; .hints has no msbuild
+  counterpart, see below).  dcc32 emits no MSBuild-style summary block, so these
+  are counted from the compiler's diagnostic codes: .hints from H#### lines,
+  .warnings from W#### lines, and .errors from E#### plus F#### (fatal) lines.
+  The three are DISJOINT -- a hint is counted as a hint only, never folded into
+  .warnings -- so a caller that wants the msbuild-style "hints are warnings too"
+  reading adds the two.  Codes are counted rather than the localized severity
+  words so the tally holds under non-English toolchains.  All three patterns
+  match a bare code on word boundaries, so a token that merely looks like one --
+  a file named W1035.pas, or an H code quoted inside another diagnostic's text --
+  is counted too; for the "equals zero" gates these counts exist to feed, that
+  direction can fail a clean build but can never pass a dirty one.  Because
+  output is always captured (even under -ShowOutput, which tees rather than
+  suppresses), the counts are populated on every code path.  -Verbosity quiet
+  (-Q) suppresses hints and warnings (so .hints and .warnings both drop toward
+  0) but not errors, which are still counted.
+
+  Why .hints exists at all: delphi-msbuild.ps1 reads msbuild's "N Warning(s)"
+  summary, and for a Delphi project that total INCLUDES hints -- an unused local
+  reported as "Hint: H2164" is in it.  This script's .warnings, by design, is
+  not.  Without a hint count a caller gating "zero diagnostics" therefore holds
+  the same code to different standards depending on the engine, and has to
+  re-implement this counting to close the gap.
 
   Any supplied output directory (-ExeOutputDir, -DcuOutputDir, -BplOutputDir,
   -DcpOutputDir, -BpiOutputDir) is created before the compiler runs if it does
@@ -317,7 +332,7 @@ $ExitProjectNotFound  = 4
 $ExitBuildFailed      = 5
 $ExitOutputDirError   = 6
 
-$script:Version = '0.4.14'
+$script:Version = '0.4.15'
 
 # Platform -> DCC compiler base-name map.
 # Mirrors the CompilerMap in delphi-inspect.ps1; kept local so this script
@@ -493,7 +508,7 @@ function New-DccOutputDirectory {
 # Returns [pscustomobject]@{ ExitCode; Output }.  Output is ALWAYS the captured
 # compiler text (never null): each line is accumulated, and additionally written
 # to the host when -ShowOutput is set.  This tee mirrors delphi-msbuild.ps1's
-# Invoke-MsbuildExe so the warning/error tally (Get-DccBuildCount) works even
+# Invoke-MsbuildExe so the diagnostic tally (Get-DccBuildCount) works even
 # when the caller streams -- notably delphi-powershell-ci's Invoke-BuildPipeline,
 # which always passes -ShowOutput.  Separated into its own function so tests can
 # mock it.
@@ -666,35 +681,45 @@ function Invoke-DccProject {
 # delphi-powershell-ci can marshal either engine's result uniformly.  Separated
 # into its own function so tests can exercise the file/format contract without
 # invoking a compiler.
-# Count warnings and errors from captured dcc32 output.
-# Returns [pscustomobject]@{ Warnings; Errors }.
+# Count hints, warnings and errors from captured dcc32 output.
+# Returns [pscustomobject]@{ Hints; Warnings; Errors }.
 #
 # Unlike MSBuild, dcc32 emits no "N Warning(s) / N Error(s)" summary block; it
 # emits per-diagnostic lines carrying stable message codes: H#### (hint),
 # W#### (warning), E#### (error), F#### (fatal).  Counting the CODES is
 # locale-robust -- the codes are invariant while the severity words
 # ("Warning:", "Fatal:") are localized.  FATAL (F####) is folded into Errors
-# for parity with MSBuild's error tally; hints (H####) count as neither.
+# for parity with MSBuild's error tally.  HINTS ARE THEIR OWN COUNT and are
+# folded into neither of the others: a hint is not a warning, which is what the
+# warnings/errors field pair means, but a caller that wants to GATE hints needs
+# a number to read -- without one it re-implements this pattern, which is the
+# duplication issue #21 was filed for.  Adding .hints to .warnings reproduces
+# msbuild's reading, where a Delphi hint IS part of the "N Warning(s)" total.
 #
 # Output is always captured by Invoke-DccExe (it tees under -ShowOutput rather
 # than streaming without capture), so these counts are populated on every code
 # path.  When output is empty -- e.g. -Verbosity quiet (-Q) told dcc32 not to
-# emit hints/warnings -- both counts are 0.
+# emit hints/warnings -- all three counts are 0.
 #
-# Heuristic caveat: the code patterns match on word boundaries, so a token that
-# is literally a code (e.g. a file named W1035.pas echoed in the output) would
+# Heuristic caveat, and it applies to all three patterns equally: the codes
+# match on word boundaries, so a token that is literally a code (e.g. a file
+# named W1035.pas, or an H-code quoted inside another diagnostic's text) would
 # be counted.  Harmless in practice -- dcc32 does not echo such names -- and far
 # simpler than anchoring to the full "File.pas(line): Wnnnn " diagnostic shape.
+# The direction is also the safe one for the "equals zero" gate these counts
+# exist to feed: it can fail a clean build, never pass a dirty one.
 function Get-DccBuildCount {
   param([string]$Output)
 
+  $hints    = 0
   $warnings = 0
   $errors   = 0
   if (-not [string]::IsNullOrWhiteSpace($Output)) {
+    $hints    = [regex]::Matches($Output, '\bH\d{4}\b').Count
     $warnings = [regex]::Matches($Output, '\bW\d{4}\b').Count
     $errors   = [regex]::Matches($Output, '\b[EF]\d{4}\b').Count
   }
-  return [pscustomobject]@{ Warnings = $warnings; Errors = $errors }
+  return [pscustomobject]@{ Hints = $hints; Warnings = $warnings; Errors = $errors }
 }
 
 function Write-DccResult {
@@ -819,9 +844,10 @@ try {
     -WorkingDirectory  $resolvedWorkingDir `
     -ShowOutput:$ShowOutput
 
-  # Warning/error tally parsed from the captured compiler output.  Matches
-  # delphi-msbuild's warnings/errors fields so delphi-powershell-ci reads
-  # either engine's result uniformly.
+  # Diagnostic tally parsed from the captured compiler output.  warnings/errors
+  # match delphi-msbuild's fields so delphi-powershell-ci reads either engine's
+  # result uniformly; hints is this engine's own (msbuild publishes no separate
+  # hint total, it folds them into "N Warning(s)").
   $counts = Get-DccBuildCount -Output $buildResult.Output
 
   $resultObj = [pscustomobject]@{
@@ -855,6 +881,7 @@ try {
     workingDir     = $resolvedWorkingDir
     exitCode       = $buildResult.ExitCode
     success        = ($buildResult.ExitCode -eq 0)
+    hints          = $counts.Hints
     warnings       = $counts.Warnings
     errors         = $counts.Errors
     output         = $buildResult.Output

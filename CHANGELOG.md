@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.15] - 2026-11-14
+
+- Add a `hints` count to the result object, taken from `H####` diagnostic codes
+  the same locale-robust way `warnings` and `errors` are taken from `W####` and
+  `E####`/`F####`.  The three counts are disjoint -- a hint is still folded into
+  neither of the others -- so no existing field changes meaning.  It exists
+  because a caller that wanted to GATE hints had no number to read and
+  re-implemented the pattern: `delphi-msbuild.ps1` publishes no separate hint
+  total (msbuild's `N Warning(s)` summary already includes Delphi hints), so a
+  repo gating "zero diagnostics" held the same code to different standards
+  depending on which engine built it.  The heuristic caveat the bare codes carry
+  is now stated for all three patterns rather than only for `W`/`E`/`F`
+  [#21](https://github.com/continuous-delphi/delphi-dccbuild/issues/21)
+
 ## [0.4.14] - 2026-09-18
 
 - Add `-Linker`, `-LibraryPath`, `-LinkerOption`, `-AllowUndefined`, and

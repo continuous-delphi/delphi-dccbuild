@@ -101,12 +101,19 @@
     -OutputFile is written even when -Format object is used (default).
     -OutputFile JSON round-trips to an object whose fields match the source.
 
-  Describe 14 - Get-DccBuildCount (warnings/errors parity with delphi-msbuild):
-    Null / empty / whitespace / clean output yields 0 / 0 (no StrictMode throw).
+  Describe 14 - Get-DccBuildCount (warnings/errors parity with delphi-msbuild,
+  plus the hint count msbuild has no counterpart for -- issue #21):
+    Null / empty / whitespace / clean output yields 0 / 0 / 0 (no StrictMode throw).
     Each W#### line counts as a warning; each E#### line counts as an error.
     F#### (fatal) is folded into the error count; E#### + F#### tally together.
-    Hints (H####) count as neither warnings nor errors.
+    Each H#### line counts as a hint, and as NEITHER a warning nor an error.
+    The word-boundary heuristic is held to its documented direction: an H code
+    quoted inside another diagnostic's text is counted (fails clean, never
+    passes dirty), and the three patterns do not poach each other's codes.
     A realistic mixed build log is counted correctly; counts are integers.
+    The emitted result object publishes the hint count -- asserted against the
+    script's source text, since the exec block that builds the object cannot run
+    in this suite (no compiler, and the dot-source guard skips it by design).
 
   Describe 15 - Invoke-DccExe output capture (tee):
     Output is captured (not null) under -ShowOutput, so Get-DccBuildCount still counts.
@@ -2402,31 +2409,35 @@ Describe 'Get-DccBuildCount' {
     . (Get-DccBuildScriptPath)
   }
 
-  It 'returns 0 / 0 for null output' {
+  It 'returns 0 / 0 / 0 for null output' {
     $result = Get-DccBuildCount -Output $null
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 0
   }
 
-  It 'returns 0 / 0 for empty output' {
+  It 'returns 0 / 0 / 0 for empty output' {
     $result = Get-DccBuildCount -Output ''
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 0
   }
 
-  It 'returns 0 / 0 for whitespace-only output' {
+  It 'returns 0 / 0 / 0 for whitespace-only output' {
     $result = Get-DccBuildCount -Output "   `r`n `t"
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 0
   }
 
-  It 'returns 0 / 0 for clean output with no diagnostic codes' {
+  It 'returns 0 / 0 / 0 for clean output with no diagnostic codes' {
     $out = @(
       'Embarcadero Delphi for Win32 compiler version 35.0',
       'Copyright (c) 1983,2022 Embarcadero Technologies, Inc.',
       '55628 lines, 1.23 seconds, 123456 bytes code, 7890 bytes data.'
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 0
   }
@@ -2437,6 +2448,7 @@ Describe 'Get-DccBuildCount' {
       "MyUnit.pas(20): W1036 Variable 'Bar' might not have been initialized"
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 2
     $result.Errors   | Should -Be 0
   }
@@ -2447,6 +2459,7 @@ Describe 'Get-DccBuildCount' {
       "MyUnit.pas(31): E2003 Undeclared identifier: 'Qux'"
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 2
   }
@@ -2454,6 +2467,7 @@ Describe 'Get-DccBuildCount' {
   It 'folds F#### (fatal) into the error count' {
     $out = "MyProj.dpr(5): F1026 File not found: 'Missing.dcu'"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 1
   }
@@ -2464,18 +2478,55 @@ Describe 'Get-DccBuildCount' {
       "MyProj.dpr(5): F2063 Could not compile used unit 'MyUnit.pas'"
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 0
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 2
   }
 
-  It 'does not count hints (H####) as warnings or errors' {
+  # The pre-#21 name of this test was 'does not count hints (H####) as warnings
+  # or errors', and that half of the contract is deliberately still asserted
+  # here: #21 added a third count, it did not move hints into either of the
+  # other two.  A caller that wants msbuild's reading (where a Delphi hint IS
+  # part of the "N Warning(s)" total) adds Hints to Warnings itself.
+  It 'counts each H#### line as a hint, and as neither a warning nor an error' {
     $out = @(
       "MyUnit.pas(8): H2164 Variable 'Unused' is declared but never used in 'DoStuff'",
       "MyUnit.pas(9): H2077 Value assigned to 'X' never used"
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 2
     $result.Warnings | Should -Be 0
     $result.Errors   | Should -Be 0
+  }
+
+  # The documented heuristic, asserted in the direction the script claims is
+  # safe: a bare code anywhere in the text is counted, so a quoted code inflates
+  # the tally rather than hiding one.  For the "equals zero" gates these counts
+  # feed, that can fail a clean build but can never pass a dirty one -- which is
+  # the trade the comment beside the patterns makes explicit.
+  It 'counts an H code quoted inside another diagnostic (documented heuristic)' {
+    $out = "MyUnit.pas(3): W1000 Symbol 'H2164' is deprecated"
+    $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 1
+    $result.Warnings | Should -Be 1
+    $result.Errors   | Should -Be 0
+  }
+
+  # Severity letters must not poach each other: each pattern is anchored to its
+  # own letter, so a log carrying all four kinds splits three ways with nothing
+  # double-counted and nothing dropped.
+  It 'keeps the three counts disjoint across all four severity letters' {
+    $out = @(
+      "A.pas(1): H2077 Value assigned to 'X' never used",
+      "A.pas(2): W1036 Variable 'Y' might not have been initialized",
+      "A.pas(3): E2003 Undeclared identifier: 'Z'",
+      "A.dpr(4): F2063 Could not compile used unit 'A.pas'"
+    ) -join "`r`n"
+    $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 1
+    $result.Warnings | Should -Be 1
+    $result.Errors   | Should -Be 2
+    ($result.Hints + $result.Warnings + $result.Errors) | Should -Be 4
   }
 
   It 'counts a realistic mixed build log correctly' {
@@ -2489,14 +2540,29 @@ Describe 'Get-DccBuildCount' {
       "Main.dpr(5): F2063 Could not compile used unit 'Main.pas'"
     ) -join "`r`n"
     $result = Get-DccBuildCount -Output $out
+    $result.Hints    | Should -Be 1
     $result.Warnings | Should -Be 2
     $result.Errors   | Should -Be 2
   }
 
   It 'returns integers, not strings' {
-    $result = Get-DccBuildCount -Output "MyUnit.pas(1): W1002 msg"
+    $result = Get-DccBuildCount -Output "MyUnit.pas(1): H2164 msg and W1002 msg"
+    $result.Hints    | Should -BeOfType [int]
     $result.Warnings | Should -BeOfType [int]
     $result.Errors   | Should -BeOfType [int]
+  }
+
+  # The exec block that builds the result object cannot run in this suite (no
+  # compiler, and the dot-source guard skips it by design), so this asserts the
+  # WIRING in source text rather than the value: the field is easy to add to the
+  # counter and forget to publish, which would leave every caller reading the
+  # absent-property default of 0 for ever.  The end-to-end path is measured
+  # downstream instead -- radSecureSocket's harness gate reads this field over a
+  # real dcc32 run (its issue #118).
+  It 'publishes the hint count on the result object the script emits' {
+    $source = Get-Content -LiteralPath (Get-DccBuildScriptPath) -Raw
+    $source | Should -Match 'hints\s*=\s*\$counts\.Hints'
+    $source | Should -Match 'warnings\s*=\s*\$counts\.Warnings'
   }
 
 }

@@ -535,4 +535,64 @@ Verified switch semantics (observed in the echoed linker command line):
 - [ ] README documents each new param and the Linux64 linker behavior
 - [ ] `$script:CompilerMap` is unchanged -- `dcc-ld.lld` is not a DCC front end
 - [ ] Existing non-Linux builds are unaffected
+---
+Title: Add a hints count (H####) to the result object so a caller can gate hints without re-implementing the pattern
+Issue: #21
+Status: closed
+Labels: enhancement
+Body:
+## Problem
+
+`Get-DccBuildCount` counts warnings (`W####`) and errors (`E####` plus `F####`
+folded in) and documents that hints (`H####`) count as neither. That is right for
+the two existing fields -- a hint is not a warning, which is what #17 settled --
+but it leaves a caller who wants to GATE hints with no number to read. So the
+caller re-implements the pattern.
+
+That has already happened downstream, and it is why this ticket exists rather
+than being a nice-to-have. radSecureSocket's CI stage (`tools/Build-Harnesses.ps1`)
+carries its own `[regex]::Matches` over `.output` counting bare H codes, because
+its two gates otherwise hold the same code to different standards: the test suite
+is built through `delphi-msbuild.ps1`, whose `N Warning(s)` summary INCLUDES
+Delphi hints (measured there: an unused local reported as `Hint: H2164` lands in
+MSBuild's warning tally), while this script's `warnings` field by design does
+not. The same unused local therefore fails one gate and passes the other, and
+that repo closed the gap by copying the counting pattern out of this script.
+
+The pattern's home is here. A second copy of a locale-robustness decision --
+count the invariant CODES, not the localized `Hint:` label -- is exactly the kind
+of thing that drifts, and every other repo on the module keeps the weaker gate
+until this lands.
+
+## Implementation notes
+
+- `Get-DccBuildCount` returns `Hints` beside `Warnings`/`Errors`, counted with the
+  same word-boundary code shape as the other two.
+- `hints` joins the result object beside `warnings`/`errors`. Strictly additive:
+  no existing field changes meaning, and a hint is still counted toward NEITHER
+  warnings nor errors, so #17's criterion stays true.
+- The heuristic caveat this script already documents for `W`/`E`/`F` -- a token
+  that is literally a code would be counted -- applies unchanged to `H` and
+  belongs beside it rather than left implicit. For an `equals zero` gate that
+  direction is safe: it can fail a clean build, never pass a dirty one.
+- `-Verbosity quiet` passes `-Q`, which suppresses hints as well as warnings, so
+  `hints` drops to 0 there for the same reason `warnings` does. The help text
+  already says this about warnings; the hint half needs saying too.
+- Three places state "hints count as neither" today and all three need the sequel
+  sentence: the comment above `Get-DccBuildCount`, the `.DESCRIPTION`
+  result-object paragraph, and README's result-object documentation.
+
+## Acceptance criteria
+
+- [ ] `Get-DccBuildCount` returns a `Hints` count taken from `H####` codes
+- [ ] The result object carries `hints` beside `warnings`/`errors`, on success AND
+      on compiler failure (exit 5), since both emit the object
+- [ ] `warnings` and `errors` are unchanged -- a hint is still neither
+- [ ] The locale-robustness reason and the heuristic caveat are documented beside
+      the H pattern, not only beside the W/E/F ones
+- [ ] `delphi-dccbuild.Tests.ps1` covers hint-only output, mixed output, empty
+      output, and that `hints` reaches the emitted result object
+- [ ] README and the `.DESCRIPTION` result-object paragraph describe `hints`
+- [ ] `pwsh ./tests/run-tests.ps1` passes, PSScriptAnalyzer gate included
+- [ ] CHANGELOG.md updated
 

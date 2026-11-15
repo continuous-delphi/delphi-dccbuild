@@ -595,12 +595,32 @@ On success or compiler failure (exit codes 0 and 5), a single
 | `extraArgs`      | string[] | Value of `-ExtraArgs`; `$null` when not supplied              |
 | `skipRsvars`     | bool     | `$true` when `-SkipRsvars` was set (rsvars bypassed)          |
 | `workingDir`     | string   | Directory the compiler was run from                           |
+| `hints`          | int      | Count of `H####` diagnostics in the output                    |
 | `warnings`       | int      | Count of `W####` diagnostics in the output                    |
 | `errors`         | int      | Count of `E####` plus `F####` diagnostics in the output       |
 | `output`         | string   | Captured DCC output; always populated, including under `-ShowOutput` |
 
 Path-valued properties report the value as supplied by the caller; the
 absolute form is what is passed to the compiler.
+
+`hints`, `warnings` and `errors` are **disjoint**: a hint is counted as a hint
+only and is never folded into `warnings`. That matters when comparing against
+`delphi-msbuild.ps1`, which reports no separate hint total -- it reads msbuild's
+`N Warning(s)` summary, and for a Delphi project that figure INCLUDES hints (an
+unused local reported as `Hint: H2164` is in it). So a caller that wants the
+msbuild reading adds `hints` to `warnings`; a caller that wants to gate hints on
+their own reads `hints`. Before it existed, such a caller had to re-count them
+from `output` itself, which is the duplication
+[#21](https://github.com/continuous-delphi/delphi-dccbuild/issues/21) removed.
+
+All three counts come from the diagnostic CODES rather than the severity words
+(`Hint:`, `Warning:`), which are localized, so the tally holds under a
+non-English toolchain. The trade is that a bare code appearing anywhere in the
+text is counted -- a file named `W1035.pas`, or an `H` code quoted inside
+another diagnostic's message. For the "equals zero" gates these counts exist to
+feed, that direction can fail a clean build but can never pass a dirty one.
+`-Verbosity quiet` passes `-Q`, which suppresses hints and warnings, so both
+counts drop toward 0 there while `errors` is unaffected.
 
 On errors before the compiler is invoked (exit codes 2, 3, 4, 6) no result
 object is emitted.
@@ -854,6 +874,7 @@ fail with `F1027 Unit not found: 'System.pas'`.
 | Verbosity options    | `quiet`, `normal`            | `quiet` through `diagnostic`    |
 | Result `rsvarsPath`  | Present                      | Present                         |
 | Result `compilerPath`| Present                      | Not present                     |
+| Result `hints`       | Present (`H####` codes)      | Not present -- hints are inside `N Warning(s)` |
 | Inspect -BuildSystem | `DCC`                        | `MSBuild`                       |
 
 Both scripts use the same `-RootDir` parameter and accept the same
