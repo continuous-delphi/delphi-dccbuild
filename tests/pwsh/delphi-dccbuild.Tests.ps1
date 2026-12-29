@@ -16,15 +16,20 @@
   Describe 2 - Get-CompilerName:
     Returns correct DCC base name for each platform family.
 
-  Describe 3 - Get-CompilerBinFolder:
-    Returns bin64 for 64-bit compiler names; bin for all others.
-    Returns bin64 for dccarm64ec.
+  Describe 3 - Get-CompilerBinFolders (issue #23):
+    64-bit compiler names (plus dccarm64ec) return bin64 THEN bin, in that
+    preference order; every other name returns bin alone.
 
-  Describe 4 - Get-CompilerPath:
-    Produces the correct full path for Win32 (bin\dcc32.exe).
-    Produces the correct full path for Win64 (bin64\dcc64.exe).
-    Produces the correct full path for WinARM64EC (bin64\dccarm64ec.exe).
-    Produces the correct full path for Android32 (bin\dccaarm.exe).
+  Describe 4 - Get-CompilerPathCandidates:
+    Win32 / Android32 offer one candidate under bin.
+    Win64 / WinARM64EC / Android64 offer bin64 first, then bin.
+
+  Describe 4a - Get-CompilerPath (filesystem probe, issue #23):
+    Both present (12 Athens, 13 Florence): Win64 resolves bin64, Win32 bin.
+    Only bin present (XE2 .. 11 Alexandria): Win64 and the other 64-bit
+    targets (macOS64, Linux64, Android64, iOS64) fall back to bin.
+    Only bin64 present: Win64 resolves there; Win32 is null (never probed there).
+    Neither present: null -- including when a directory sits at the exe path.
 
   Describe 5 - Get-RsvarsPath:
     Derives bin\rsvars.bat path from rootDir.
@@ -69,6 +74,8 @@
     Exits 3 when rootDir directory does not exist on disk.
     Exits 3 when rootDir exists but rsvars.bat is absent.
     Exits 3 when rsvars.bat exists but compiler exe is absent.
+    Exits 3 naming BOTH probed paths when a 64-bit compiler is in neither.
+    Exits 4 (not 3) for Win64 when dcc64.exe lives only in bin\ -- issue #23.
     Exits 4 when rsvars.bat and compiler exist but project file does not.
     -SkipRsvars bypasses the rsvars.bat requirement (exit 4, not 3; no rsvars in stderr).
     -SkipRsvars still requires the compiler exe (exit 3 citing dcc32).
@@ -215,86 +222,214 @@ Describe 'Get-CompilerName' {
 
 }
 
-Describe 'Get-CompilerBinFolder' {
+Describe 'Get-CompilerBinFolders' {
 
   BeforeAll {
     . "$PSScriptRoot/TestHelpers.ps1"
     . (Get-DccBuildScriptPath)
   }
 
-  It 'returns bin for dcc32' {
-    Get-CompilerBinFolder -CompilerName 'dcc32' | Should -Be 'bin'
+  It 'returns bin only for dcc32' {
+    @(Get-CompilerBinFolders -CompilerName 'dcc32') | Should -Be @('bin')
   }
 
-  It 'returns bin64 for dcc64' {
-    Get-CompilerBinFolder -CompilerName 'dcc64' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dcc64' {
+    @(Get-CompilerBinFolders -CompilerName 'dcc64') | Should -Be @('bin64', 'bin')
   }
 
-  It 'returns bin64 for dccarm64ec' {
-    Get-CompilerBinFolder -CompilerName 'dccarm64ec' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dccarm64ec' {
+    @(Get-CompilerBinFolders -CompilerName 'dccarm64ec') | Should -Be @('bin64', 'bin')
   }
 
-  It 'returns bin for dccosx (macOS32)' {
-    Get-CompilerBinFolder -CompilerName 'dccosx' | Should -Be 'bin'
+  It 'returns bin only for dccosx (macOS32)' {
+    @(Get-CompilerBinFolders -CompilerName 'dccosx') | Should -Be @('bin')
   }
 
-  It 'returns bin64 for dccosx64 (macOS64)' {
-    Get-CompilerBinFolder -CompilerName 'dccosx64' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dccosx64 (macOS64)' {
+    @(Get-CompilerBinFolders -CompilerName 'dccosx64') | Should -Be @('bin64', 'bin')
   }
 
-  It 'returns bin64 for dccosxarm64 (macOSARM64)' {
-    Get-CompilerBinFolder -CompilerName 'dccosxarm64' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dccosxarm64 (macOSARM64)' {
+    @(Get-CompilerBinFolders -CompilerName 'dccosxarm64') | Should -Be @('bin64', 'bin')
   }
 
-  It 'returns bin64 for dcclinux64' {
-    Get-CompilerBinFolder -CompilerName 'dcclinux64' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dcclinux64' {
+    @(Get-CompilerBinFolders -CompilerName 'dcclinux64') | Should -Be @('bin64', 'bin')
   }
 
-  It 'returns bin for dccaarm (Android32)' {
-    Get-CompilerBinFolder -CompilerName 'dccaarm' | Should -Be 'bin'
+  It 'returns bin only for dccaarm (Android32)' {
+    @(Get-CompilerBinFolders -CompilerName 'dccaarm') | Should -Be @('bin')
   }
 
-  It 'returns bin64 for dccaarm64 (Android64)' {
-    Get-CompilerBinFolder -CompilerName 'dccaarm64' | Should -Be 'bin64'
+  It 'returns bin64 then bin for dccaarm64 (Android64)' {
+    @(Get-CompilerBinFolders -CompilerName 'dccaarm64') | Should -Be @('bin64', 'bin')
+  }
+
+  It 'lists bin64 before bin, so the 64-bit hosted build wins when both exist' {
+    @(Get-CompilerBinFolders -CompilerName 'dcc64')[0] | Should -Be 'bin64'
   }
 
 }
 
-Describe 'Get-CompilerPath' {
+Describe 'Get-CompilerPathCandidates' {
 
   BeforeAll {
     . "$PSScriptRoot/TestHelpers.ps1"
     . (Get-DccBuildScriptPath)
   }
 
-  It 'produces bin/dcc32.exe for Win32' {
+  It 'offers only bin/dcc32.exe for Win32' {
     $root   = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', '23.0')
-    $result = Get-CompilerPath -RootDir $root -Platform 'Win32'
-    $result | Should -Be ([System.IO.Path]::Combine($root, 'bin', 'dcc32.exe'))
+    $result = @(Get-CompilerPathCandidates -RootDir $root -Platform 'Win32')
+    $result | Should -Be @([System.IO.Path]::Combine($root, 'bin', 'dcc32.exe'))
   }
 
-  It 'produces bin64/dcc64.exe for Win64' {
+  It 'offers bin64/dcc64.exe then bin/dcc64.exe for Win64' {
     $root   = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', '23.0')
-    $result = Get-CompilerPath -RootDir $root -Platform 'Win64'
-    $result | Should -Be ([System.IO.Path]::Combine($root, 'bin64', 'dcc64.exe'))
+    $result = @(Get-CompilerPathCandidates -RootDir $root -Platform 'Win64')
+    $result | Should -Be @(
+      [System.IO.Path]::Combine($root, 'bin64', 'dcc64.exe'),
+      [System.IO.Path]::Combine($root, 'bin', 'dcc64.exe')
+    )
   }
 
-  It 'produces bin64/dccarm64ec.exe for WinARM64EC' {
+  It 'offers both locations for WinARM64EC' {
     $root   = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', '23.0')
-    $result = Get-CompilerPath -RootDir $root -Platform 'WinARM64EC'
-    $result | Should -Be ([System.IO.Path]::Combine($root, 'bin64', 'dccarm64ec.exe'))
+    $result = @(Get-CompilerPathCandidates -RootDir $root -Platform 'WinARM64EC')
+    $result | Should -Be @(
+      [System.IO.Path]::Combine($root, 'bin64', 'dccarm64ec.exe'),
+      [System.IO.Path]::Combine($root, 'bin', 'dccarm64ec.exe')
+    )
   }
 
-  It 'produces bin/dccaarm.exe for Android32' {
+  It 'offers only bin/dccaarm.exe for Android32' {
     $root   = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', '23.0')
-    $result = Get-CompilerPath -RootDir $root -Platform 'Android32'
-    $result | Should -Be ([System.IO.Path]::Combine($root, 'bin', 'dccaarm.exe'))
+    $result = @(Get-CompilerPathCandidates -RootDir $root -Platform 'Android32')
+    $result | Should -Be @([System.IO.Path]::Combine($root, 'bin', 'dccaarm.exe'))
   }
 
-  It 'produces bin64/dccaarm64.exe for Android64' {
+  It 'offers both locations for Android64' {
     $root   = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', '23.0')
-    $result = Get-CompilerPath -RootDir $root -Platform 'Android64'
-    $result | Should -Be ([System.IO.Path]::Combine($root, 'bin64', 'dccaarm64.exe'))
+    $result = @(Get-CompilerPathCandidates -RootDir $root -Platform 'Android64')
+    $result | Should -Be @(
+      [System.IO.Path]::Combine($root, 'bin64', 'dccaarm64.exe'),
+      [System.IO.Path]::Combine($root, 'bin', 'dccaarm64.exe')
+    )
+  }
+
+}
+
+Describe 'Get-CompilerPath (filesystem probe)' {
+
+  BeforeAll {
+    . "$PSScriptRoot/TestHelpers.ps1"
+    . (Get-DccBuildScriptPath)
+
+    # Seed a fake toolchain tree.  A compiler "exists" iff its file is present,
+    # so each layout below models one real-world shape:
+    #   both    -- 12 Athens / 13 Florence: bin\ AND bin64\ carry dcc64.exe
+    #   binOnly -- XE2 .. 11 Alexandria: every compiler lives in bin\
+    #   bin64Only / neither -- degenerate trees, asserted for completeness
+    function New-FakeToolchain {
+      param([string]$Name, [string[]]$Files)
+      $root = Join-Path $TestDrive $Name
+      foreach ($file in $Files) {
+        $null = New-Item -ItemType File -Path (Join-Path $root $file) -Force
+      }
+      $null = New-Item -ItemType Directory -Path $root -Force
+      return $root
+    }
+
+    $script:rootBoth = New-FakeToolchain -Name 'both' -Files @(
+      (Join-Path 'bin'   'dcc32.exe'),
+      (Join-Path 'bin'   'dcc64.exe'),
+      (Join-Path 'bin64' 'dcc32.exe'),
+      (Join-Path 'bin64' 'dcc64.exe')
+    )
+
+    $script:rootBinOnly = New-FakeToolchain -Name 'binOnly' -Files @(
+      (Join-Path 'bin' 'dcc32.exe'),
+      (Join-Path 'bin' 'dcc64.exe'),
+      (Join-Path 'bin' 'dccosx64.exe'),
+      (Join-Path 'bin' 'dcclinux64.exe'),
+      (Join-Path 'bin' 'dccaarm64.exe'),
+      (Join-Path 'bin' 'dcciosarm64.exe')
+    )
+
+    $script:rootBin64Only = New-FakeToolchain -Name 'bin64Only' -Files @(
+      (Join-Path 'bin64' 'dcc64.exe')
+    )
+
+    $script:rootNeither = New-FakeToolchain -Name 'neither' -Files @()
+  }
+
+  Context 'both bin and bin64 carry the compiler (12 Athens, 13 Florence)' {
+
+    It 'prefers the 64-bit hosted bin64\dcc64.exe for Win64' {
+      Get-CompilerPath -RootDir $script:rootBoth -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootBoth, 'bin64', 'dcc64.exe'))
+    }
+
+    It 'still resolves Win32 from bin, not the bin64 copy of dcc32.exe' {
+      Get-CompilerPath -RootDir $script:rootBoth -Platform 'Win32' |
+        Should -Be ([System.IO.Path]::Combine($script:rootBoth, 'bin', 'dcc32.exe'))
+    }
+
+  }
+
+  Context 'only bin carries the compiler (XE2 .. 11 Alexandria)' {
+
+    It 'falls back to bin\dcc64.exe for Win64' {
+      Get-CompilerPath -RootDir $script:rootBinOnly -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootBinOnly, 'bin', 'dcc64.exe'))
+    }
+
+    It 'resolves Win32 from bin' {
+      Get-CompilerPath -RootDir $script:rootBinOnly -Platform 'Win32' |
+        Should -Be ([System.IO.Path]::Combine($script:rootBinOnly, 'bin', 'dcc32.exe'))
+    }
+
+    It 'falls back to bin for <Platform> (<Compiler>)' -ForEach @(
+      @{ Platform = 'macOS64';  Compiler = 'dccosx64.exe' }
+      @{ Platform = 'Linux64';  Compiler = 'dcclinux64.exe' }
+      @{ Platform = 'Android64'; Compiler = 'dccaarm64.exe' }
+      @{ Platform = 'iOS64';    Compiler = 'dcciosarm64.exe' }
+    ) {
+      Get-CompilerPath -RootDir $script:rootBinOnly -Platform $Platform |
+        Should -Be ([System.IO.Path]::Combine($script:rootBinOnly, 'bin', $Compiler))
+    }
+
+  }
+
+  Context 'only bin64 carries the compiler' {
+
+    It 'resolves Win64 from bin64' {
+      Get-CompilerPath -RootDir $script:rootBin64Only -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootBin64Only, 'bin64', 'dcc64.exe'))
+    }
+
+    It 'returns null for Win32, which is never searched for in bin64' {
+      Get-CompilerPath -RootDir $script:rootBin64Only -Platform 'Win32' | Should -BeNull
+    }
+
+  }
+
+  Context 'neither location carries the compiler' {
+
+    It 'returns null for Win64' {
+      Get-CompilerPath -RootDir $script:rootNeither -Platform 'Win64' | Should -BeNull
+    }
+
+    It 'returns null for Win32' {
+      Get-CompilerPath -RootDir $script:rootNeither -Platform 'Win32' | Should -BeNull
+    }
+
+    It 'returns null when a directory, not a file, sits at the compiler path' {
+      $root = Join-Path $TestDrive 'dirInTheWay'
+      $null = New-Item -ItemType Directory -Path (Join-Path (Join-Path $root 'bin64') 'dcc64.exe') -Force
+      Get-CompilerPath -RootDir $root -Platform 'Win64' | Should -BeNull
+    }
+
   }
 
 }
@@ -1753,6 +1888,75 @@ Describe 'Main flow -- pre-compiler validation (no DCC invoked)' {
 
     It 'stderr mentions the compiler name' {
       $script:result.StdErr -join ' ' | Should -Match 'dcc32'
+    }
+
+  }
+
+  Context 'exits 3 naming BOTH probed locations when a 64-bit compiler is absent' {
+
+    BeforeAll {
+      # Seed rsvars.bat but neither bin\dcc64.exe nor bin64\dcc64.exe.  Win64 is
+      # probed in both locations, so the failure must cite both -- reporting only
+      # bin64 is what made issue #23 look like "this toolchain has no dcc64".
+      $script:tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'delphi-dccbuild-nodcc64-test'
+      $script:tempBin  = Join-Path $script:tempRoot 'bin'
+      $null = New-Item -ItemType Directory -Path $script:tempBin -Force
+      $null = New-Item -ItemType File -Path (Join-Path $script:tempBin 'rsvars.bat') -Force
+
+      $script:result = Invoke-ToolProcess -ScriptPath $script:scriptPath -Arguments @(
+        '-ProjectFile', 'C:\Fake\MyApp.dpr',
+        '-RootDir',     $script:tempRoot,
+        '-Platform',    'Win64'
+      )
+    }
+
+    AfterAll {
+      Remove-Item -LiteralPath $script:tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'exit code is 3' {
+      $script:result.ExitCode | Should -Be 3
+    }
+
+    It 'stderr names the bin64 candidate' {
+      $script:result.StdErr -join ' ' | Should -Match ([regex]::Escape([System.IO.Path]::Combine('bin64', 'dcc64.exe')))
+    }
+
+    It 'stderr names the bin candidate as well' {
+      $script:result.StdErr -join ' ' | Should -Match ([regex]::Escape([System.IO.Path]::Combine('bin', 'dcc64.exe')))
+    }
+
+  }
+
+  Context 'accepts a Win64 toolchain whose dcc64.exe lives in bin (XE2 .. 11 Alexandria)' {
+
+    BeforeAll {
+      # Seed rsvars.bat and bin\dcc64.exe only -- the shape of every portable
+      # toolchain before 12 Athens.  Validation must get past the compiler check
+      # and fail on the absent project file (exit 4), not on the compiler (3).
+      $script:tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'delphi-dccbuild-dcc64-in-bin-test'
+      $script:tempBin  = Join-Path $script:tempRoot 'bin'
+      $null = New-Item -ItemType Directory -Path $script:tempBin -Force
+      $null = New-Item -ItemType File -Path (Join-Path $script:tempBin 'rsvars.bat') -Force
+      $null = New-Item -ItemType File -Path (Join-Path $script:tempBin 'dcc64.exe') -Force
+
+      $script:result = Invoke-ToolProcess -ScriptPath $script:scriptPath -Arguments @(
+        '-ProjectFile', 'C:\Fake\DoesNotExist.dpr',
+        '-RootDir',     $script:tempRoot,
+        '-Platform',    'Win64'
+      )
+    }
+
+    AfterAll {
+      Remove-Item -LiteralPath $script:tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'exit code is 4 (reached the project-file check, not blocked on the compiler)' {
+      $script:result.ExitCode | Should -Be 4
+    }
+
+    It 'stderr does not mention the compiler' {
+      $script:result.StdErr -join ' ' | Should -Not -Match 'dcc64'
     }
 
   }

@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.17] - 2026-12-29
+
+- Fix 64-bit compiler resolution, which had been wrong on every Delphi version
+  before 12 Athens.  `Get-CompilerBinFolder` sent any compiler whose name ends
+  in `64` to `bin64`, so `Get-CompilerPath` returned a path that does not exist
+  and the build died with `DCC compiler not found: <root>\bin64\dcc64.exe`.
+  `bin64` is the **64-bit hosted** toolset, not "where the 64-bit target
+  compilers live": only 12 Athens and later ship one, and there it carries
+  distinct builds of *both* `dcc32.exe` and `dcc64.exe`.  XE2 through 11
+  Alexandria have no `bin64` and keep every compiler in `bin` -- measured across
+  all 13 portable toolchains -- so the old logic worked on exactly 1 of the 14
+  Win64-capable versions, and only because 12 happens to also ship a `bin`
+  copy.  The blast radius was every 64-bit target, not just Win64: `dccosx64`,
+  `dcclinux64`, `dccaarm64` and `dcciosarm64` took the same branch, leaving
+  older toolchains with no 64-bit support at all
+- `Get-CompilerBinFolder` is replaced by `Get-CompilerBinFolders`, which returns
+  the folders to *search* in preference order (`bin64` then `bin` for 64-bit
+  target compilers, `bin` alone for the rest), plus a new
+  `Get-CompilerPathCandidates`.  `Get-CompilerPath` now probes those candidates
+  and returns the first that exists, or `$null`.  Resolution is a pure function
+  of the filesystem rather than of a version number, because `-RootDir` may
+  point at a trimmed toolchain tree carrying no reliable version marker.
+  Behavior on 12 and 13 is unchanged: `bin64` is still preferred where it
+  exists, so the modern path cannot silently downgrade to the 32-bit hosted
+  compiler.  32-bit targets are unaffected -- `dcc32` still resolves from `bin`
+  even on 12, where a `bin64\dcc32.exe` also exists
+- A compiler missing from *both* locations now exits 3 citing every path it
+  tried (`DCC compiler not found for platform Win64. Tried: ...bin64\dcc64.exe;
+  ...bin\dcc64.exe`) instead of naming only `bin64`.  The one-sided message is
+  what made this read as "this toolchain has no dcc64" -- two downstream
+  radNullableTypes tickets had recorded that as a permanent limitation
+- Verified against the real portable toolchains: a Win64 `.dpr` now compiles and
+  runs under 10.4 Sydney (`bin\dcc64.exe`) and 11 Alexandria (`bin\dcc64.exe`),
+  and 12 Athens still resolves `bin64\dcc64.exe`
+  [#23](https://github.com/continuous-delphi/delphi-dccbuild/issues/23)
+
 ## [0.4.16] - 2026-11-15
 
 - Fix the test suite on Linux, where CI had been red since 0.4.7 (first visible

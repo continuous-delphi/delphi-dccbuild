@@ -731,3 +731,94 @@ being force-run on Node 24 with a deprecation warning -- bump both to `v5`.
 - [ ] PSScriptAnalyzer gate still passes
 - [ ] CHANGELOG.md updated
 
+---
+Title: Get-CompilerBinFolder assumes bin64 unconditionally, so every 64-bit target fails on XE2 through 11 Alexandria
+Issue: #23
+Status: closed
+Labels: bug
+Body:
+`Get-CompilerBinFolder` maps any compiler whose name ends in `64` (plus `dccarm64ec`) to
+the `bin64` subdirectory:
+
+    # 64-bit compilers live in bin64; all others live in bin.
+    function Get-CompilerBinFolder {
+      param([string]$CompilerName)
+      if ($CompilerName.EndsWith('64') -or $CompilerName -eq 'dccarm64ec') { return 'bin64' }
+      return 'bin'
+    }
+
+That comment is true for Delphi 12 and later and false for everything before it, so
+`Get-CompilerPath` returns a path that does not exist and the build fails with
+
+    DCC compiler not found: <root>\bin64\dcc64.exe
+
+Surveyed across every portable toolchain under `G:\radprogrammer` -- this is measured, not
+inferred:
+
+    version                 dcc64.exe location
+    XE2 .. 11 Alexandria    bin\          (13 toolchains: XE2, XE3, XE4, XE5, XE6, XE7,
+                                           XE8, 10 Seattle, 10.1 Berlin, 10.2 Tokyo,
+                                           10.3 Rio, 10.4 Sydney, 11 Alexandria)
+    12 Athens, 13 Florence  bin\ AND bin64\   (two DIFFERENT binaries)
+    2005 .. XE              no dcc64 at all (no Win64 support)
+
+So the current logic works on exactly 1 of the 14 Win64-capable versions by name, and only
+accidentally -- because 12 happens to also ship a copy in `bin64`.
+
+The naming is what makes this easy to get wrong. `bin64` is NOT "where the 64-bit TARGET
+compilers live"; it is the 64-bit HOSTED toolset. In 12 Athens `bin64` contains BOTH
+`dcc32.exe` and `dcc64.exe`, and the `bin\dcc64.exe` / `bin64\dcc64.exe` pair are
+different files (4,191,208 vs 4,580,328 bytes). The folder encodes HOST architecture; the
+function treats it as encoding target platform.
+
+Blast radius is wider than Win64. Every 64-bit target goes through the same branch, so on
+XE2..11 this also breaks `dccosx64` (macOS64), `dcclinux64` (Linux64), `dccaarm64`
+(Android64) and `dcciosarm64` (iOS device64) -- all of which live in `bin\` on those
+versions, confirmed by listing 10.4 Sydney's `bin\`. Anything driving this script against
+a non-installed older toolchain has silently had no 64-bit support at all.
+
+Found while building a DUnitX suite for Delphi 10.4 Win64 via
+`Invoke-DelphiBuild -BuildEngine DCCBuild -ToolchainRootDir ...` (delphi-powershell-ci
+bundles this script). Pointing at `<root>\bin\dcc64.exe` directly, that build compiles and
+runs cleanly, so there is no other obstacle -- the path is the whole defect. Two downstream
+tickets in radNullableTypes (#23 and #35) had recorded "the portable 10.4 toolchain carries
+no dcc64" as a permanent limitation on the strength of this error message; both are now
+corrected.
+
+Recommended fix -- PROBE, do not build an era table:
+
+    bin64\<compiler>.exe if it exists, otherwise bin\<compiler>.exe
+
+This is version-agnostic, needs no `CompilerVersion` mapping, and -- importantly --
+preserves today's behaviour exactly on 12 and 13 by continuing to prefer the 64-bit hosted
+compiler there. Do NOT "simplify" it to always use `bin\`: that also works on every
+version, but it would silently switch 12 and 13 from the 64-bit hosted binary to the
+32-bit hosted one, which is a different executable with different host-side memory limits.
+Prefer-bin64-with-fallback changes nothing where things already work and fixes the other
+thirteen versions.
+
+The existing Pester tests pin the current behaviour and will need updating rather than
+merely extending -- `tests/pwsh/delphi-dccbuild.Tests.ps1` asserts
+`Get-CompilerBinFolder -CompilerName 'dcc64'` returns `bin64` unconditionally, along with
+the same assertion for `dccarm64ec`, `dccosx64`, `dccosxarm64` and `dcclinux64`. Those
+assertions encode the bug, so leaving them green while changing the behaviour is not
+possible; they should become tests of the PROBE (both-present, only-bin, only-bin64,
+neither-present), which also makes the function testable without a real toolchain.
+
+Note the resolution has to stay a pure function of the filesystem, not of a version
+number, because `-RootDir` points at an arbitrary trimmed toolchain tree that carries no
+reliable version marker.
+
+Acceptance criteria:
+- [ ] A Win64 DCC build succeeds against a 10.4 Sydney and an 11 Alexandria portable
+      toolchain, where `dcc64.exe` is in `bin\`
+- [ ] Win64 builds against 12 Athens and 13 Florence still use `bin64\dcc64.exe`, not the
+      `bin\` copy -- asserted, so the fix cannot silently downgrade the modern path
+- [ ] The other 64-bit targets (`dccosx64`, `dcclinux64`, `dccaarm64`, `dcciosarm64`)
+      resolve from `bin\` on XE2..11
+- [ ] A missing compiler in BOTH locations still fails with a clear message naming both
+      paths it tried, rather than only one
+- [ ] The Pester tests cover both-present / only-bin / only-bin64 / neither, and no test
+      asserts the old unconditional `bin64` result
+- [ ] The misleading "64-bit compilers live in bin64" comment is replaced with the host-
+      versus-target distinction, so the next reader does not reintroduce the assumption

@@ -82,11 +82,19 @@ The Delphi installation root directory
 (e.g. `C:\Program Files (x86)\Embarcadero\Studio\23.0`).
 
 `rsvars.bat` is expected at `<RootDir>\bin\rsvars.bat`.  The compiler
-executable is derived from this path and the requested platform:
+executable is found by probing the installation for the platform's compiler
+name:
 
-- 32-bit compilers: `<RootDir>\bin\dcc32.exe`, `dccosx.exe`, etc.
-- 64-bit compilers: `<RootDir>\bin64\dcc64.exe`, `dccarm64ec.exe`,
-  `dccosx64.exe`, etc.
+- 32-bit target compilers: `<RootDir>\bin\dcc32.exe`, `dccosx.exe`, etc.
+- 64-bit target compilers (`dcc64.exe`, `dccarm64ec.exe`, `dccosx64.exe`, ...):
+  `<RootDir>\bin64\` if present, otherwise `<RootDir>\bin\`.
+
+`bin64` holds a **64-bit hosted** build of the compilers, not "the compilers
+that target 64-bit".  Only Delphi 12 Athens and later ship a `bin64` at all;
+XE2 through 11 Alexandria keep every compiler in `bin`, including `dcc64.exe`.
+Probing both locations means a 64-bit build works on either layout, while 12
+and later still use the 64-bit hosted compiler.  If the compiler is in neither
+location the script exits 3 and names both paths it tried.
 
 If omitted, `-RootDir` is taken from the `.rootDir` property of a
 piped `delphi-inspect` result object.  
@@ -104,21 +112,24 @@ executable is invoked.
 
 Valid values and their corresponding executables:
 
-| Platform        | Compiler exe    | Bin folder |
-|-----------------|-----------------|------------|
-| `Win32`         | `dcc32.exe`     | `bin`      |
-| `Win64`         | `dcc64.exe`     | `bin64`    |
-| `WinARM64EC`    | `dccarm64ec.exe` | `bin64`   |
-| `macOS32`       | `dccosx.exe`    | `bin`      |
-| `macOS64`       | `dccosx64.exe`  | `bin64`    |
-| `macOSARM64`    | `dccosxarm64.exe` | `bin64`  |
-| `Linux64`       | `dcclinux64.exe`  | `bin64`  |
-| `iOS32`         | `dcciosarm.exe`   | `bin`    |
-| `iOSSimulator32`| `dccios32.exe`    | `bin`    |
-| `iOS64`         | `dcciosarm64.exe` | `bin64`  |
-| `iOSSimulator64`| `dcciossimarm64.exe` | `bin64` |
-| `Android32`     | `dccaarm.exe`     | `bin`    |
-| `Android64`     | `dccaarm64.exe`   | `bin64`  |
+| Platform        | Compiler exe    | Searched in |
+|-----------------|-----------------|-------------|
+| `Win32`         | `dcc32.exe`     | `bin`       |
+| `Win64`         | `dcc64.exe`     | `bin64`, then `bin` |
+| `WinARM64EC`    | `dccarm64ec.exe` | `bin64`, then `bin` |
+| `macOS32`       | `dccosx.exe`    | `bin`       |
+| `macOS64`       | `dccosx64.exe`  | `bin64`, then `bin` |
+| `macOSARM64`    | `dccosxarm64.exe` | `bin64`, then `bin` |
+| `Linux64`       | `dcclinux64.exe`  | `bin64`, then `bin` |
+| `iOS32`         | `dcciosarm.exe`   | `bin`     |
+| `iOSSimulator32`| `dccios32.exe`    | `bin`     |
+| `iOS64`         | `dcciosarm64.exe` | `bin64`, then `bin` |
+| `iOSSimulator64`| `dcciossimarm64.exe` | `bin64`, then `bin` |
+| `Android32`     | `dccaarm.exe`     | `bin`     |
+| `Android64`     | `dccaarm64.exe`   | `bin64`, then `bin` |
+
+The first location that actually contains the executable wins -- see
+[`-RootDir`](#-rootdir) for why both are searched.
 
 ## -Config
 
@@ -711,14 +722,25 @@ dcc32.exe "C:\Work\src\MyApp.dpr" -B -DRELEASE
 
 ## Example 3) Normal -- Win64 build
 
-Select the 64-bit compiler by setting `-Platform Win64`.  The script
-automatically uses `bin64\dcc64.exe`:
+Select the 64-bit compiler by setting `-Platform Win64`.  The script finds
+`dcc64.exe` wherever the installation keeps it -- `bin64` on Delphi 12 Athens
+and later, `bin` on XE2 through 11 Alexandria:
 
 ```powershell
 delphi-inspect.ps1 -DetectLatest -Platform Win64 -BuildSystem DCC |
     delphi-dccbuild.ps1 -ProjectFile .\src\MyApp.dpr -Platform Win64
 
 $result.compilerPath # C:\...\Studio\23.0\bin64\dcc64.exe
+```
+
+The resolved path is reported on the result object, so a build against an older
+toolchain shows where the compiler was actually found:
+
+```powershell
+$result = delphi-dccbuild.ps1 -ProjectFile .\src\MyApp.dpr -Platform Win64 `
+              -RootDir 'G:\toolchains\10.4-Sydney'
+
+$result.compilerPath # G:\toolchains\10.4-Sydney\bin\dcc64.exe
 ```
 
 ## Example 4) Normal -- stream output to console
