@@ -336,7 +336,7 @@ $ExitProjectNotFound  = 4
 $ExitBuildFailed      = 5
 $ExitOutputDirError   = 6
 
-$script:Version = '0.4.17'
+$script:Version = '0.4.18'
 
 # Platform -> DCC compiler base-name map.
 # Mirrors the CompilerMap in delphi-inspect.ps1; kept local so this script

@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.18] - 2026-12-30
+
+- No functional change.  Records a known limitation found while fixing the
+  matching defect in `delphi-inspect`: `Get-CompilerPath` probes the candidate
+  bin folders for the compiler EXECUTABLE only, so a compiler present in `bin64`
+  without its `.cfg` beside it wins over a complete pair in `bin`.  Measured on
+  the installed 13 Florence, `bin64\dcclinux64.exe` ships with no `.cfg` while
+  `bin` carries both, so `-Platform Linux64` resolves the one copy that cannot
+  read a config and the build fails with `F1027 Unit not found: 'System.pas'`.
+  `Win64` is unaffected there -- `bin64` carries `dcc64.exe` and `dcc64.cfg`
+  together -- so this is specific to the cross-target compilers.  Workaround
+  until it is fixed: pass `-RootDir` plus explicit `-UnitSearchPath` values, or
+  `-NoConfig` with the paths supplied, which is what a `.cfg`-less build needs
+  anyway
+  [#24](https://github.com/continuous-delphi/delphi-dccbuild/issues/24)
+
 ## [0.4.17] - 2026-12-29
 
 - Fix 64-bit compiler resolution, which had been wrong on every Delphi version

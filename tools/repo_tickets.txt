@@ -822,3 +822,62 @@ Acceptance criteria:
       asserts the old unconditional `bin64` result
 - [ ] The misleading "64-bit compilers live in bin64" comment is replaced with the host-
       versus-target distinction, so the next reader does not reintroduce the assumption
+
+---
+Title: Get-CompilerPath probes the compiler executable alone, so Linux64 on 13 Florence resolves the bin64 copy that has no .cfg beside it
+Issue: #24
+Labels: bug
+Body:
+`Get-CompilerPath` (`source/delphi-dccbuild.ps1`) probes the
+`Get-CompilerBinFolders` candidates for the EXECUTABLE only and returns the first hit:
+
+    foreach ($candidate in (Get-CompilerPathCandidates -RootDir $RootDir -Platform $Platform)) {
+      if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+
+That is correct whenever a `bin64` compiler ships with its `.cfg`, which is the normal
+case, but it is wrong when only the exe is there. Measured on the installed 13 Florence
+at `C:\Delphi\RADStudio37` -- measured, not inferred:
+
+    bin\dcclinux64.exe   AND  bin\dcclinux64.cfg
+    bin64\dcclinux64.exe  --  no bin64\dcclinux64.cfg at all
+
+So `-Platform Linux64` resolves `bin64\dcclinux64.exe`, which is the one copy that cannot
+see a config file. DCC reads `<exename>.cfg` from the directory holding the executable, so
+the `bin\dcclinux64.cfg` sitting next to the OTHER copy is never consulted: the build
+starts with no default unit search paths and fails with `F1027 Unit not found:
+'System.pas'`. The `bin\` copy would have built. `Win64` is unaffected on this
+installation -- `bin64` carries `dcc64.exe` and `dcc64.cfg` together -- so this is
+specific to the cross-target compilers.
+
+This was found while fixing the matching defect in `delphi-inspect` (its issue #38).
+`delphi-inspect` now resolves the folder that holds the compiler AND its `.cfg`, falling
+back to the folder holding the compiler alone, and reports `readiness=ready` with
+`compilerPath = ...in\dcclinux64.exe` for this installation. `delphi-dccbuild` would
+pick `bin64` for the same tree, so the two tools now disagree about which compiler to use
+for one installation -- and the pipeline form
+`delphi-inspect.ps1 -DetectLatest ... | delphi-dccbuild.ps1 ...` passes `rootDir`, not
+`compilerPath`, so the disagreement is invisible to a caller.
+
+Recommended fix -- mirror what `delphi-inspect` does: prefer a candidate folder holding
+both `<name>.exe` and `<name>.cfg`, and fall back to a folder holding the exe alone (which
+preserves `-NoConfig` / `--no-config` builds and any toolchain that legitimately ships no
+`.cfg`). Do NOT make a missing `.cfg` fatal: `-NoConfig` exists precisely to build without
+one, and the trimmed portable 12 Athens tree carries `bin\dccosx64.exe` with no `.cfg`
+anywhere.
+
+Consider reporting both the chosen folder and the reason on the result object, or at least
+noting in `-ShowOutput` which `.cfg` (if any) the compiler will read. A build that silently
+runs without a config is the failure mode that makes `F1027` hard to attribute.
+
+Acceptance criteria:
+- [ ] `-Platform Linux64` against the installed 13 Florence resolves `bin\dcclinux64.exe`,
+      the copy whose `.cfg` sits beside it
+- [ ] `-Platform Win64` against 12 Athens and 13 Florence still resolves
+      `bin64\dcc64.exe` -- asserted, so the fix cannot downgrade the modern path
+- [ ] A compiler present in `bin64` with no `.cfg` in either folder still resolves (exe-only
+      fallback), so `-NoConfig` builds and trimmed toolchains keep working
+- [ ] `-NoConfig` behaviour is unchanged
+- [ ] Tests cover: pair in bin64, pair in bin, exe in bin64 with the pair in bin, exe in
+      bin64 with no cfg anywhere -- without requiring a real toolchain
+- [ ] The resolution stays a pure function of the filesystem, not of a version number
