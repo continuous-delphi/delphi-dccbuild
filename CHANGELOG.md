@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.19] - 2026-12-30
+
+- Fix the limitation recorded in 0.4.18: `Get-CompilerPath` probed the candidate
+  bin folders for the compiler EXECUTABLE only, so a compiler sitting in `bin64`
+  without its `.cfg` won over a complete exe-plus-`.cfg` pair in `bin`.  DCC reads
+  `<name>.cfg` from the directory holding the executable it runs, so the `.cfg`
+  beside the other copy is never consulted: on the installed 13 Florence,
+  `-Platform Linux64` resolved `bin64\dcclinux64.exe`, which has no `.cfg`, and
+  the build died with `F1027 Unit not found: 'System.pas'` while the `bin\` copy
+  would have built.  A candidate whose `.cfg` sits beside it now wins
+  [#24](https://github.com/continuous-delphi/delphi-dccbuild/issues/24)
+- The exe-only probe remains as a FALLBACK, so a missing `.cfg` is never fatal:
+  `-NoConfig` builds without one on purpose, and the trimmed portable toolchains
+  ship without one.  `-NoConfig` does not change which copy is chosen either --
+  it suppresses *reading* the config, not the choice of binary, and keeping
+  resolution a pure function of the filesystem is what makes `delphi-inspect`
+  report the same folder from the same rule
+- New `compilerConfigPath` on the result object: the `.cfg` DCC will auto-load,
+  or `$null` when the resolved compiler has none.  A build that silently runs
+  without a config is what makes that `F1027` hard to attribute, and `$null`
+  there names the cause.  Reported on the result object rather than as a
+  warning because `Write-Warning` lands on **stdout** in a redirected child
+  process (measured), where it would staple warning text onto the single JSON
+  line `-Format json` writes
+- Verified against the real toolchains: 13 Florence resolves
+  `bin\dcclinux64.exe` for `Linux64` and still `bin64\dcc64.exe` for `Win64`
+  (both with their `.cfg`), 12 Athens still resolves `bin64\dcc64.exe`, and the
+  trimmed 12 Athens tree falls back to `bin\dccosx64.exe` with
+  `compilerConfigPath` null.  A Win32 and a Win64 `.dpr` both compile and run
+
 ## [0.4.18] - 2026-12-30
 
 - No functional change.  Records a known limitation found while fixing the

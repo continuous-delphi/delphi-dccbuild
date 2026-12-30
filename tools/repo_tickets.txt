@@ -826,6 +826,7 @@ Acceptance criteria:
 ---
 Title: Get-CompilerPath probes the compiler executable alone, so Linux64 on 13 Florence resolves the bin64 copy that has no .cfg beside it
 Issue: #24
+Status: closed
 Labels: bug
 Body:
 `Get-CompilerPath` (`source/delphi-dccbuild.ps1`) probes the

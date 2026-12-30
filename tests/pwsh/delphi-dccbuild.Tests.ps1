@@ -24,12 +24,19 @@
     Win32 / Android32 offer one candidate under bin.
     Win64 / WinARM64EC / Android64 offer bin64 first, then bin.
 
-  Describe 4a - Get-CompilerPath (filesystem probe, issue #23):
+  Describe 4a - Get-CompilerPath (filesystem probe, issues #23 and #24):
     Both present (12 Athens, 13 Florence): Win64 resolves bin64, Win32 bin.
     Only bin present (XE2 .. 11 Alexandria): Win64 and the other 64-bit
     targets (macOS64, Linux64, Android64, iOS64) fall back to bin.
     Only bin64 present: Win64 resolves there; Win32 is null (never probed there).
     Neither present: null -- including when a directory sits at the exe path.
+    The .cfg decides between two copies (#24): the pair in bin64 keeps bin64;
+    the exe in bin64 with the pair in bin resolves bin; no .cfg anywhere falls
+    back to the bin64 exe; a .cfg with no exe beside it is ignored; and
+    Get-CompilerPath takes no NoConfig parameter, by design.
+
+  Describe 4b - Get-CompilerConfigPath (issue #24):
+    Names <compiler>.cfg in the SAME directory as the executable.
 
   Describe 5 - Get-RsvarsPath:
     Derives bin\rsvars.bat path from rootDir.
@@ -77,6 +84,8 @@
     Exits 3 naming BOTH probed paths when a 64-bit compiler is in neither.
     Exits 4 (not 3) for Win64 when dcc64.exe lives only in bin\ -- issue #23.
     Exits 4 when rsvars.bat and compiler exist but project file does not.
+    A compiler with no .cfg beside it is not fatal, and emits no warning line
+      (which would land on stdout and corrupt -Format json) -- issue #24.
     -SkipRsvars bypasses the rsvars.bat requirement (exit 4, not 3; no rsvars in stderr).
     -SkipRsvars still requires the compiler exe (exit 3 citing dcc32).
 
@@ -430,6 +439,106 @@ Describe 'Get-CompilerPath (filesystem probe)' {
       Get-CompilerPath -RootDir $root -Platform 'Win64' | Should -BeNull
     }
 
+  }
+
+  Context 'the .cfg decides between two copies of the compiler (issue #24)' {
+
+    # DCC reads <name>.cfg from the directory holding the executable it runs, so
+    # a .cfg beside the OTHER copy is never consulted. Probing for the exe alone
+    # therefore picked bin64\dcclinux64.exe on the installed 13 Florence, where
+    # only bin\ holds the pair, and the build died with F1027 Unit not found.
+    #
+    # The layouts below are the four the ticket asks for, plus the degenerate
+    # cfg-without-exe cases. None of them needs a real toolchain.
+
+    BeforeAll {
+      $script:rootPairInBin64 = New-FakeToolchain -Name 'cfg-pair-bin64' -Files @(
+        (Join-Path 'bin'   'dcc64.exe'),
+        (Join-Path 'bin'   'dcc64.cfg'),
+        (Join-Path 'bin64' 'dcc64.exe'),
+        (Join-Path 'bin64' 'dcc64.cfg')
+      )
+
+      # 13 Florence dcclinux64: the exe in both, the .cfg only in bin.
+      $script:rootPairInBinOnly = New-FakeToolchain -Name 'cfg-pair-bin' -Files @(
+        (Join-Path 'bin'   'dcclinux64.exe'),
+        (Join-Path 'bin'   'dcclinux64.cfg'),
+        (Join-Path 'bin64' 'dcclinux64.exe')
+      )
+
+      # The trimmed portable 12 Athens shape: an exe and no .cfg anywhere.
+      $script:rootNoCfgAnywhere = New-FakeToolchain -Name 'cfg-none' -Files @(
+        (Join-Path 'bin64' 'dcc64.exe'),
+        (Join-Path 'bin'   'dcc64.exe')
+      )
+
+      # A .cfg with no exe beside it must not be mistaken for a usable pair.
+      $script:rootCfgWithoutExe = New-FakeToolchain -Name 'cfg-orphan' -Files @(
+        (Join-Path 'bin64' 'dcc64.cfg'),
+        (Join-Path 'bin'   'dcc64.exe'),
+        (Join-Path 'bin'   'dcc64.cfg')
+      )
+    }
+
+    It 'keeps bin64 when the pair is there (12 Athens, 13 Florence Win64)' {
+      Get-CompilerPath -RootDir $script:rootPairInBin64 -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootPairInBin64, 'bin64', 'dcc64.exe'))
+    }
+
+    It 'prefers bin when only bin has the .cfg, over the bin64 exe alone' {
+      Get-CompilerPath -RootDir $script:rootPairInBinOnly -Platform 'Linux64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootPairInBinOnly, 'bin', 'dcclinux64.exe'))
+    }
+
+    It 'still resolves bin64 when no candidate has a .cfg at all' {
+      # The exe-only fallback. A missing .cfg must never be fatal: -NoConfig
+      # builds without one, and trimmed toolchains ship without one.
+      Get-CompilerPath -RootDir $script:rootNoCfgAnywhere -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootNoCfgAnywhere, 'bin64', 'dcc64.exe'))
+    }
+
+    It 'ignores a .cfg that has no executable beside it' {
+      Get-CompilerPath -RootDir $script:rootCfgWithoutExe -Platform 'Win64' |
+        Should -Be ([System.IO.Path]::Combine($script:rootCfgWithoutExe, 'bin', 'dcc64.exe'))
+    }
+
+    It 'returns null when the .cfg is the only thing present' {
+      $root = New-FakeToolchain -Name 'cfg-only' -Files @((Join-Path 'bin64' 'dcc64.cfg'))
+      Get-CompilerPath -RootDir $root -Platform 'Win64' | Should -BeNull
+    }
+
+    It 'takes no NoConfig parameter -- that suppresses READING the cfg, not choosing the binary' {
+      # The resolved path must be one function of the filesystem for every
+      # caller, including delphi-inspect, which reports the same folder from the
+      # same rule. A -NoConfig-aware resolution would make the two disagree again.
+      (Get-Command Get-CompilerPath).Parameters.Keys | Should -Not -Contain 'NoConfig'
+    }
+
+  }
+
+}
+
+Describe 'Get-CompilerConfigPath' {
+
+  BeforeAll {
+    . "$PSScriptRoot/TestHelpers.ps1"
+    . (Get-DccBuildScriptPath)
+  }
+
+  It 'names <Cfg> beside <Exe>' -ForEach @(
+    @{ Exe = 'dcc64.exe';      Cfg = 'dcc64.cfg' }
+    @{ Exe = 'dcclinux64.exe'; Cfg = 'dcclinux64.cfg' }
+    @{ Exe = 'dccarm64ec.exe'; Cfg = 'dccarm64ec.cfg' }
+  ) {
+    $dir = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'fake-delphi', 'bin64')
+    Get-CompilerConfigPath -CompilerPath (Join-Path $dir $Exe) | Should -Be (Join-Path $dir $Cfg)
+  }
+
+  It 'keeps the .cfg in the SAME directory as the executable' {
+    # The whole point: DCC reads the config next to the binary it runs, so this
+    # must never reach across to the other bin folder.
+    $path = Get-CompilerConfigPath -CompilerPath 'C:\Delphi\RADStudio37\bin64\dcclinux64.exe'
+    Split-Path -Parent $path | Should -Be 'C:\Delphi\RADStudio37\bin64'
   }
 
 }
@@ -1988,6 +2097,47 @@ Describe 'Main flow -- pre-compiler validation (no DCC invoked)' {
 
     It 'stderr mentions the missing project file' {
       $script:result.StdErr -join ' ' | Should -Match 'not found'
+    }
+
+  }
+
+  Context 'a missing .cfg is reported, not fatal and not silent (issue #24)' {
+
+    # A build that runs without a config is not an error -- -NoConfig does it on
+    # purpose, and trimmed toolchains ship without one -- but it must not be
+    # SILENT: the resulting F1027 names a missing unit rather than the missing
+    # config, which is what makes it hard to attribute. It is reported on the
+    # result object rather than as a warning, because Write-Warning lands on
+    # STDOUT in a redirected child process and would corrupt the -Format json
+    # line written there. These cases stop at the missing project file (exit 4),
+    # so they assert the resolution reached that point rather than failing on the
+    # config.
+
+    BeforeAll {
+      $script:noCfgRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'delphi-dccbuild-nocfg-test'
+      $noCfgBin         = Join-Path $script:noCfgRoot 'bin'
+      $null = New-Item -ItemType Directory -Path $noCfgBin -Force
+      $null = New-Item -ItemType File -Path (Join-Path $noCfgBin 'rsvars.bat') -Force
+      $null = New-Item -ItemType File -Path (Join-Path $noCfgBin 'dcc32.exe') -Force
+
+      $script:noCfgResult = Invoke-ToolProcess -ScriptPath $script:scriptPath -Arguments @(
+        '-ProjectFile', 'C:\Fake\DoesNotExist.dpr', '-RootDir', $script:noCfgRoot, '-Platform', 'Win32'
+      )
+    }
+
+    AfterAll {
+      Remove-Item -LiteralPath $script:noCfgRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'a compiler with no .cfg beside it is not fatal -- it reaches the project-file check' {
+      $script:noCfgResult.ExitCode | Should -Be 4
+      $script:noCfgResult.StdErr -join ' ' | Should -Match 'Project file not found'
+    }
+
+    It 'does not emit a warning line, which would land on stdout and corrupt -Format json' {
+      # Measured: Write-Warning from a `pwsh -File` child goes to STDOUT, not
+      # stderr. -Format json writes its single JSON line there too.
+      ($script:noCfgResult.StdOut + $script:noCfgResult.StdErr) -join ' ' | Should -Not -Match 'WARNING:'
     }
 
   }

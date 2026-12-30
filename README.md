@@ -96,6 +96,25 @@ Probing both locations means a 64-bit build works on either layout, while 12
 and later still use the 64-bit hosted compiler.  If the compiler is in neither
 location the script exits 3 and names both paths it tried.
 
+**A copy whose `.cfg` sits beside it wins.**  DCC reads `<name>.cfg` from the
+directory holding the executable it runs, so a `.cfg` next to the *other* copy
+of the compiler is never consulted.  On the installed 13 Florence,
+`bin64\dcclinux64.exe` ships with no `.cfg` while `bin\` has the pair -- so
+`-Platform Linux64` resolves `bin\dcclinux64.exe`, the only copy that can read a
+config, while `Win64` still resolves `bin64\dcc64.exe` because `bin64` carries
+`dcc64.cfg` too.  When no candidate has a `.cfg`, the first candidate that
+exists wins anyway: a missing `.cfg` is never fatal, since `-NoConfig` builds
+without one on purpose and trimmed toolchains ship without one.  The `.cfg` the
+compiler will auto-load is reported as `compilerConfigPath` on the result
+object, and is `$null` when the resolved compiler has none -- which is the usual
+cause of an `F1027 Unit not found: 'System.pas'` that otherwise looks
+inexplicable.
+
+`-NoConfig` does not change which copy is chosen: it suppresses *reading* the
+config, not the question of which binary to run, and keeping resolution a pure
+function of the filesystem means `delphi-inspect` reports the same folder from
+the same rule.
+
 If omitted, `-RootDir` is taken from the `.rootDir` property of a
 piped `delphi-inspect` result object.  
 
@@ -128,8 +147,9 @@ Valid values and their corresponding executables:
 | `Android32`     | `dccaarm.exe`     | `bin`     |
 | `Android64`     | `dccaarm64.exe`   | `bin64`, then `bin` |
 
-The first location that actually contains the executable wins -- see
-[`-RootDir`](#-rootdir) for why both are searched.
+Where two locations both hold the executable, the one whose `.cfg` sits beside
+it wins; failing that, the first that holds the executable at all -- see
+[`-RootDir`](#-rootdir) for why both are searched and why the `.cfg` decides.
 
 ## -Config
 
@@ -583,6 +603,7 @@ On success or compiler failure (exit codes 0 and 5), a single
 | `rootDir`        | string   | Resolved Delphi installation root                             |
 | `rsvarsPath`     | string   | Derived path to `rsvars.bat`; `$null` when `-SkipRsvars`      |
 | `compilerPath`   | string   | Full path to the compiler executable                          |
+| `compilerConfigPath` | string | The `.cfg` DCC auto-loads (beside `compilerPath`); `$null` when the resolved compiler has none |
 | `exeOutputDir`   | string   | Value of `-ExeOutputDir`; `$null` when not supplied           |
 | `dcuOutputDir`   | string   | Value of `-DcuOutputDir`; `$null` when not supplied           |
 | `unitSearchPath` | string[] | Value of `-UnitSearchPath`; `$null` when not supplied         |
@@ -896,6 +917,7 @@ fail with `F1027 Unit not found: 'System.pas'`.
 | Verbosity options    | `quiet`, `normal`            | `quiet` through `diagnostic`    |
 | Result `rsvarsPath`  | Present                      | Present                         |
 | Result `compilerPath`| Present                      | Not present                     |
+| Result `compilerConfigPath` | Present (`$null` when the compiler has no `.cfg`) | Not present |
 | Result `hints`       | Present (`H####` codes)      | Not present -- hints are inside `N Warning(s)` |
 | Inspect -BuildSystem | `DCC`                        | `MSBuild`                       |
 
