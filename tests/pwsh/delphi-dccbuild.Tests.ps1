@@ -536,9 +536,12 @@ Describe 'Get-CompilerConfigPath' {
 
   It 'keeps the .cfg in the SAME directory as the executable' {
     # The whole point: DCC reads the config next to the binary it runs, so this
-    # must never reach across to the other bin folder.
-    $path = Get-CompilerConfigPath -CompilerPath 'C:\Delphi\RADStudio37\bin64\dcclinux64.exe'
-    Split-Path -Parent $path | Should -Be 'C:\Delphi\RADStudio37\bin64'
+    # must never reach across to the other bin folder.  The fixture is built
+    # host-rooted because the assertion splits it back apart: a 'C:\...' literal
+    # holds no separator on Linux, so Split-Path -Parent returns '' there.
+    $dir  = Get-DccTestAbsPath 'Delphi' 'RADStudio37' 'bin64'
+    $path = Get-CompilerConfigPath -CompilerPath (Join-Path $dir 'dcclinux64.exe')
+    Split-Path -Parent $path | Should -Be $dir
   }
 
 }
